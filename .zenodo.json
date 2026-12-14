@@ -1,0 +1,31 @@
+{
+  "title": "atr-note-code: reproduction of 'The arctan-ratio contrast: MP2RAGE R1 mapping without R1-nulling'",
+  "upload_type": "software",
+  "description": "MATLAB code that reproduces every number, table and figure of the paper 'The arctan-ratio contrast: MP2RAGE R1 mapping without R1-nulling' from the public data set ds-atr-mp2rage (OpenNeuro), with the R1 maps made by atr-toolbox.",
+  "creators": [
+    {
+      "name": "Lund, Torben Ellegaard",
+      "orcid": "0000-0002-9002-4676",
+      "affiliation": "Center of Functionally Integrative Neuroscience (CFIN), Aarhus University, Denmark"
+    },
+    {
+      "name": "Sangill, Ryan",
+      "orcid": "0000-0002-0307-1336",
+      "affiliation": "Center of Functionally Integrative Neuroscience (CFIN), Aarhus University, Denmark"
+    },
+    {
+      "name": "Vinding, Mads Sloth",
+      "orcid": "0000-0002-0149-583X",
+      "affiliation": "Center of Functionally Integrative Neuroscience (CFIN), Aarhus University, Denmark"
+    }
+  ],
+  "license": "MIT",
+  "access_right": "open",
+  "keywords": [
+    "MP2RAGE",
+    "R1 mapping",
+    "arctan-ratio contrast",
+    "reproducibility",
+    "MATLAB"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "_comment": "Figure 3 of the ATR paper and its supplementary versions: which subject each figure shows. The captions print the subject from the keys fig3/<role>/subject, so figure and caption cannot disagree.",
+  "figures": [
+    {"role": "main", "subject": "sub-02"},
+    {"role": "si1", "subject": "sub-01"},
+    {"role": "si2", "subject": "sub-03"}
+  ]
+}

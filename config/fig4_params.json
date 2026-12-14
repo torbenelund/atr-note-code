@@ -1,0 +1,27 @@
+{
+  "_comment": "Figure 4 of the ATR paper (where and how the look-ups fail). Region planes: 'sag' (normal x; region = y, z, half width[, half height] in mm), 'cor' (normal y; region = x, z, ...), 'ax' (normal z; region = x, y, ...). Marks: ellipses in the contrast colour (centre and radii in in-plane world mm) that replace the automatic ring of that look-up and region. Values as used for the submitted figure (command of 20.11.2026).",
+  "subject": "sub-03",
+  "protocol": "A900",
+  "session": "ses-1",
+  "sigmaMm": 10.0,
+  "scale": 100,
+  "vMax": 1.8,
+  "topXMax": 5.0,
+  "keyPointRadius": 0.3,
+  "keyPointMinFraction": 0.002,
+  "regions": [
+    {"title": "CSF/GM region", "plane": "sag", "position": 3.7, "box": [28, 30, 22], "greyRange": [0.0, 1.0]},
+    {"title": "WM region", "plane": "cor", "position": 27, "box": [-16, 50, 33, 33], "greyRange": [0.1, 1.4]}
+  ],
+  "marks": [
+    {"lookup": "UNI1D",  "region": 1, "centre": [34.2, 25.5], "radius": [5, 5]},
+    {"lookup": "UNI1D",  "region": 1, "centre": [11.5, 31.3], "radius": [5.5, 5.5]},
+    {"lookup": "UNIw2D", "region": 1, "centre": [34.2, 25.5], "radius": [5, 5]},
+    {"lookup": "UNIw2D", "region": 1, "centre": [11.5, 31.3], "radius": [5.5, 5.5]},
+    {"lookup": "UNI1D",  "region": 2, "centre": [-18.0, 43.3], "radius": [9.5, 13]},
+    {"lookup": "UNI1D",  "region": 2, "centre": [-33, 69], "radius": [5.5, 5.5]},
+    {"lookup": "UNI1D",  "region": 2, "centre": [-1.0, 30.5], "radius": [6.3, 7.2]},
+    {"lookup": "UNIw2D", "region": 2, "centre": [-18.0, 43.3], "radius": [9.5, 13]},
+    {"lookup": "DSRw2D", "region": 2, "centre": [5, 31.5], "radius": [3.5, 5]}
+  ]
+}

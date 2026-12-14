@@ -1,0 +1,5 @@
+{
+  "toolbox": {"name": "atr-toolbox", "version": "1.0.0", "url": "https://github.com/torbenelund/atr-toolbox", "doi": "to be added"},
+  "data": {"name": "ds-atr-mp2rage", "repository": "OpenNeuro", "snapshot": "1.0.0", "doi": "to be added"},
+  "matlab": {"tested": "R2025a", "toolboxes": ["Image Processing Toolbox", "Statistics and Machine Learning Toolbox"]}
+}

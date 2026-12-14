@@ -1,0 +1,23 @@
+{
+  "_comment": "Method constants of the ATR paper. The code reads them from here, and constant_keys writes them as const/... keys for the manuscript, so no constant is typed twice. Rates in s^-1.",
+  "eta": 0.96,
+  "B1Variation": [0.9, 1.1],
+  "tissueThreshold": 0.9,
+  "csfStrictThreshold": 0.99,
+  "tissueRange": {"percentiles": [5, 10, 90, 95], "lower": 10, "upper": 90, "samplesPerSeries": 200000},
+  "uniBranchR1": 1.0,
+  "brainThreshold": 0.5,
+  "foldRange": [0.15, 1.5],
+  "modelR1Range": [0.02, 2.0],
+  "lutR1Range": [0.02, 5],
+  "lutR1Step": 0.0001,
+  "nlmWMCoreThreshold": 0.95,
+  "modelR1Step": 0.0001,
+  "nulling": {"binWidth": 0.001, "histRange": [0, 2], "window": 0.005, "neighbourhood": [0.02, 0.05]},
+  "b1Sensitivity": {"R1GM": 0.7, "R1WM": 1.2},
+  "r1DiffThreshold": 0.05,
+  "pdFit": {"sigmaMm": 10, "iterations": 6, "minB1": 0.4, "minR1": 0.02},
+  "motion": {"sphereRadius": 80},
+  "boundary": {"halfWidth": 0.03, "mixThreshold": 0.1, "wmThreshold": 0.5},
+  "lutWeights": {"uniWeighted": [100, 1], "dsrWeighted": [1, 100]}
+}
