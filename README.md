@@ -3,7 +3,7 @@
 Code that reproduces every number, table and figure of
 
 > T. E. Lund, R. Sangill, M. S. Vinding. **The arctan-ratio contrast: MP2RAGE R1 mapping without R1-nulling.**
-> arXiv (to be added).
+> arXiv:[2612.24515](https://arxiv.org/abs/2612.24515) [physics.med-ph], 2026; doi:[10.48550/arXiv.2612.24515](https://doi.org/10.48550/arXiv.2612.24515).
 
 from the public data set, with the R1 maps made by [atr-toolbox](https://github.com/torbenelund/atr-toolbox).
 
