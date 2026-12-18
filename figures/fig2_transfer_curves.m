@@ -1,38 +1,48 @@
 function fig2_transfer_curves(config, options)
 %FIG2_TRANSFER_CURVES ATR paper, Figure 2: transfer curves of UNI, DSR and ATR versus R1.
-%   fig2_transfer_curves(config) draws the curves for the three 0.9 mm (row 1) and the three 0.6 mm (row 2)
-%   protocols of the ATR paper with eta = 0.96: solid B1+ = 1, dotted B1+ = 0.9 and 1.1. The x ticks of the UNI
-%   and DSR panels mark the UNI folds and DSR kinks of the row's protocols (protocol colour, B1+ = 1). Shaded:
-%   typical R1 ranges of CSF, GM and WM in this study (10th to 90th percentile of the ATR R1).
+%   fig2_transfer_curves(config)
+%   fig2_transfer_curves(config, Name, Value)
 %
-%   Reads:  config/protocols.json; results/tissue_r1_ranges.json
-%   Writes: figures/fig2_transfer_curves.{pdf,png}; results/transfer_curves_folds.txt
+%   Draws the curves for the three 0.9 mm (row 1) and the three 0.6 mm (row 2) protocols with the eta of
+%   config/analysis.json: solid B1+ = 1, dotted B1+ = 0.9 and 1.1. The x ticks of the UNI and DSR panels mark the
+%   UNI folds and DSR kinks of the row's protocols (protocol colour, B1+ = 1). Shaded: typical R1 ranges of CSF, GM
+%   and WM in this study (10th to 90th percentile of the ATR R1, results/tissue_r1_ranges.json).
 %
-%   fig2_transfer_curves(config, 'Protocols900', {...}, 'Protocols600', {...}, 'Name', name) draws other protocols to
-%   figures/<name> and results/<name>_folds.txt (eta paper, Figure S1: all five 0.9 mm protocols,
-%   'eta_si_transfer_curves').
+%   Inputs
+%     config            struct from note.config.setup (default: note.config.setup())
 %
-%   See also atr.signal, atr.contrasts, note.fig.style, note.io.tissue_ranges.
+%   Options
+%     'Protocols900'    protocols of row 1 (default {'A900', 'B900', 'C900'})
+%     'Protocols600'    protocols of row 2 (default {'A600', 'B600', 'C600'})
+%     'Name'            file name of the figure (default 'fig2_transfer_curves'); the eta paper's Figure S1 uses
+%                       all five 0.9 mm protocols and 'eta_si_transfer_curves'
+%
+%   Outputs (files in config.work)
+%     figures/<Name>.{pdf,png}       the figure
+%     results/<Name>_folds.txt       R1 of the UNI folds and DSR kinks of each protocol
+%                                    (results/transfer_curves_folds.txt for the default name)
+%
+%   See also atr.model.signal, atr.model.contrasts, note.fig.style, note.data.tissue_ranges.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
 
 arguments
-    config (1, 1) struct      = note_setup()
+    config (1, 1) struct      = note.config.setup()
     options.Protocols900 cell = {'A900', 'B900', 'C900'}
     options.Protocols600 cell = {'A600', 'B600', 'C600'}
     options.Name (1, :) char  = 'fig2_transfer_curves'
 end
-% --- settings: eta 0.96, R1 axis, the two rows (sessions) and the tissue ranges shaded behind the curves ---
+% --- settings: eta (config/analysis.json), R1 axis, the two rows (sessions), tissue ranges behind the curves ---
 style         = note.fig.style();
-eta           = 0.96;
+eta           = note.config.analysis(config).eta;
 R1            = (0.02:0.0005:2.0)';
 xMax          = 2.0;
 yLimits       = [-0.55 0.62];
 rows          = {options.Protocols900, 'ses-1', '0.9 mm'; options.Protocols600, 'ses-2', '0.6 mm'};
 contrastNames = {'UNI', 'DSR', 'ATR'};
 titleColours  = {style.uni, style.dsr, style.atrLine};
-tissueRanges  = note.io.tissue_ranges(config);
+tissueRanges  = note.data.tissue_ranges(config);
 tissueNames   = {'CSF', 'GM', 'WM'};
 
 % layout (normalised figure units), as the matplotlib original: gridspec left 0.065, right 0.99, top 0.955,
@@ -53,7 +63,7 @@ logLines = {};
 for iRow = 1:2
     % protocols of the row in the order given
     protocolNames = rows{iRow, 1};
-    protocols     = note.io.protocols(config, rows{iRow, 2});
+    protocols     = note.config.protocols(config, 'Session', rows{iRow, 2});
     protocols     = protocols(ismember({protocols.name}, protocolNames));
     [~, order]    = ismember(protocolNames, {protocols.name});
     protocols     = protocols(order);
@@ -63,10 +73,10 @@ for iRow = 1:2
         hold(ax(iColumn), 'on');
         % tissue ranges (10th-90th percentile) as shaded bands with their names
         for iTissue = 1:3
-            range = tissueRanges.(tissueNames{iTissue});
-            patch(ax(iColumn), range([1 2 2 1]), yLimits([1 1 2 2]), style.tissue.(tissueNames{iTissue}), ...
+            tissueRange = tissueRanges.(tissueNames{iTissue});
+            patch(ax(iColumn), tissueRange([1 2 2 1]), yLimits([1 1 2 2]), style.tissue.(tissueNames{iTissue}), ...
                 'FaceAlpha', 0.45, 'EdgeColor', 'none');
-            text(ax(iColumn), mean(range), 0.585, tissueNames{iTissue}, 'HorizontalAlignment', 'center', ...
+            text(ax(iColumn), mean(tissueRange), 0.585, tissueNames{iTissue}, 'HorizontalAlignment', 'center', ...
                 'VerticalAlignment', 'top', 'FontSize', style.fontSize.small, 'Color', [0.35 0.35 0.35], ...
                 'Interpreter', style.interpreter);
         end
@@ -82,13 +92,12 @@ for iRow = 1:2
     for iProtocol = 1:numel(protocols)
         protocol = protocols(iProtocol);
         colour   = note.fig.hex_to_rgb(protocol.colour);
-        sequence = struct('TR', protocol.TR_s, 'TI', protocol.TI_ms(:)' / 1e3, 'FA', protocol.FA_deg(:)', 'ES', ...
-            protocol.ES_ms / 1e3, ...
-            'nPart', protocol.nPart);
+        sequence = struct('TR', protocol.TR_s, 'TI', protocol.TI_ms(:)' / 1e3, 'FA', protocol.FA_deg(:)', ...
+            'ES', protocol.ES_ms / 1e3, 'nPart', protocol.nPart);
         for B1 = [0.9 1.1 1.0]
-            signals = atr.signal(sequence, R1, 'B1', B1, 'Eta', eta);
+            signals = atr.model.signal(sequence, R1, 'B1', B1, 'Eta', eta);
             % the three contrasts of the curve
-            [uni, dsr, atrValue] = atr.contrasts(signals(:, 1), signals(:, 2));
+            [uni, dsr, atrValue] = atr.model.contrasts(signals(:, 1), signals(:, 2));
             curves               = {uni, dsr, atrValue};
             for iColumn = 1:3
                 y = curves{iColumn};
@@ -112,8 +121,8 @@ for iRow = 1:2
             end
         end
         % log of the fold and kink positions at B1+ = 1 (results/transfer_curves_folds.txt)
-        signals    = atr.signal(sequence, R1, 'Eta', eta);
-        [uni, dsr] = atr.contrasts(signals(:, 1), signals(:, 2));
+        signals    = atr.model.signal(sequence, R1, 'Eta', eta);
+        [uni, dsr] = atr.model.contrasts(signals(:, 1), signals(:, 2));
         logLines{end + 1} = sprintf('%s: UNI folds %s, DSR kinks %s', protocol.name, ...
             mat2str(round(R1(note.util.turning_points(uni))', 3)), ...
             mat2str(round(R1(note.util.turning_points(dsr))', 3))); %#ok<AGROW>
@@ -127,7 +136,7 @@ for iRow = 1:2
             'FontSize', style.fontSize.tick, 'TickLabelInterpreter', style.interpreter, 'XColor', 'k', 'YColor', 'k');
         axPanel.YTickLabel = arrayfun(@(v) sprintf('$%.2f$', v), -0.5:0.25:0.5, 'UniformOutput', false);
         % top and right spines without mirrored ticks (as matplotlib)
-        note.fig.draw_frame(axPanel, style.axesLineWidth);
+        note.fig.draw_frame(axPanel, 'LineWidth', style.axesLineWidth);
         title(axPanel, sprintf('%s, %s', contrastNames{iColumn}, rows{iRow, 3}), 'FontSize', 8, ...
             'Color', titleColours{iColumn}, 'Interpreter', style.interpreter, 'FontWeight', 'normal');
         if iColumn < 3
@@ -149,17 +158,16 @@ for iRow = 1:2
     nProtocols  = numel(protocols);
     lineHandles = gobjects(1, nProtocols + 2);
     for iProtocol = 1:nProtocols
-        lineHandles(iProtocol) = plot(ax(3), NaN, NaN, '-', 'Color', ...
-            note.fig.hex_to_rgb(protocols(iProtocol).colour), 'LineWidth', 1.1);
+        lineHandles(iProtocol) = plot(ax(3), NaN, NaN, '-', ...
+            'Color', note.fig.hex_to_rgb(protocols(iProtocol).colour), 'LineWidth', 1.1);
     end
     lineHandles(nProtocols + 1) = plot(ax(3), NaN, NaN, ':', 'Color', [0.4 0.4 0.4], 'LineWidth', 0.7);
     lineHandles(nProtocols + 2) = plot(ax(3), NaN, NaN, 'o', 'MarkerSize', 3.6, 'MarkerFaceColor', 'w', ...
         'MarkerEdgeColor', [0.3 0.3 0.3], 'LineWidth', 1.0);
     labels = [cellfun(@(n) sprintf('%s$_{%s}$', n(1), n(2:end)), protocolNames, 'UniformOutput', false), ...
         {'$B_1^+$ = 0.9, 1.1', 'UNI fold / DSR kink'}];
-    legendHandle = legend(ax(3), lineHandles, labels, 'Orientation', 'horizontal', 'Box', 'off', 'Interpreter', ...
-        style.interpreter, ...
-        'FontSize', style.fontSize.base, 'AutoUpdate', 'off');
+    legendHandle = legend(ax(3), lineHandles, labels, 'Orientation', 'horizontal', 'Box', 'off', ...
+        'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, 'AutoUpdate', 'off');
     legendHandle.ItemTokenSize = [18 10];
     legendHandle.Units         = 'normalized';
     legendTop             = axBottom(iRow) - 0.104;
@@ -176,7 +184,7 @@ if ~strcmp(options.Name, 'fig2_transfer_curves')
     foldFile = [options.Name '_folds.txt'];
 end
 writelines(string(logLines(:)), fullfile(outputFolder, foldFile));
-note.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name), 300);
+note.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name));
 close(fig);
 end
 
@@ -204,9 +212,9 @@ end
 end
 
 function position = spread_labels(x, minSeparation)
-% Label positions: pushed apart to at least minSep, centred on the originals (x sorted ascending).
+% Label positions: pushed apart to at least minSeparation, centred on the originals (x sorted ascending).
 position = x(:);
-% push neighbouring labels apart until none is closer than minSep
+% push neighbouring labels apart until none is closer than minSeparation
 for iteration = 1:50
     moved = false;
     for k = 1:numel(position) - 1

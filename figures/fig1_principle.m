@@ -1,6 +1,8 @@
 function fig1_principle(config)
 %FIG1_PRINCIPLE ATR paper, Figure 1: principle of the arctan-ratio contrast.
-%   fig1_principle(config) draws, for protocol B900 (B1+ = 1, eta = 0.96):
+%   fig1_principle(config)
+%
+%   Draws, for protocol B900 (B1+ = 1, eta of config/analysis.json):
 %     (a) the signal pair (S2, S1) x 100 as R1 runs from 0.02 to 5 s^-1 (banded batlow, as Figure 4), with the
 %         UNI fold rays (S1 = +-S2), the DSR kink lines (S1 = 0, S2 = 0), the antipodal path and typical CSF, GM
 %         and WM (T1 2.8, 1.35 and 0.85 s at 3 T);
@@ -8,23 +10,27 @@ function fig1_principle(config)
 %     (c) the curve in the (UNI, DSR) plane and the weighted nearest-neighbour search of the 2D-LUTs: a pair moved
 %         0.08 inside the UNI fold (DSR kink) is assigned the nearest point of each branch with the UNI-weighted
 %         (DSR-weighted) metric, weights 100:1 (1:100) on (UNI, DSR) as in the look-ups.
-%   All positions and R1 values are computed from the model; the R1 values of panel (c) are written to
-%   <config.work>/results/fig1_numbers.json (caption of Figure 1).
+%   All positions and R1 values come from the model.
 %
-%   Reads:  config/protocols.json
-%   Writes: figures/fig1_principle.{pdf,png}; results/fig1_numbers.json; tex/keys_fig1.tex
+%   Inputs
+%     config    struct from note.config.setup (default: note.config.setup())
 %
-%   See also atr.signal, atr.contrasts, note.fig.banded_batlow.
+%   Outputs (files in config.work)
+%     figures/fig1_principle.{pdf,png}   the figure
+%     results/fig1_numbers.json          the R1 values of panel (c), for the caption
+%     tex/keys_fig1.tex                  the caption keys
+%
+%   See also atr.model.signal, atr.model.contrasts, note.fig.banded_batlow.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
 
 arguments
-    config (1, 1) struct = note_setup()
+    config (1, 1) struct = note.config.setup()
 end
-% --- settings: protocol B900 at eta 0.96, the metric weights of panel (c), fonts ---
+% --- settings: protocol B900 at the eta of config/analysis.json, the metric weights of panel (c), fonts ---
 style    = note.fig.style();
-eta      = 0.96;
+eta      = note.config.analysis(config).eta;
 offset   = 0.08;                                          % distance of the noisy pair from the corner (exaggerated)
 weights  = {[100 1], [1 100]};                           % UNI-weighted and DSR-weighted metrics
 tissueR1 = 1 ./ [2.8 1.35 0.85];                        % CSF, GM, WM (T1 at 3 T, MP2RAGE simulator)
@@ -34,16 +40,15 @@ dsrDark  = 0.7 * style.dsr;                                 % text in the DSR co
 
 % ---- model ---------------------------------------------------------------------------------------------------
 % model curve of B900: INV1/INV2 signal, UNI and DSR contrasts over a fine R1 grid
-protocols      = note.io.protocols(config, 'ses-1');
+protocols      = note.config.protocols(config, 'Session', 'ses-1');
 protocols      = protocols(strcmp({protocols.name}, 'B900'));
 protocolColour = note.fig.hex_to_rgb(protocols.colour);
 R1             = (0.02:0.0001:5)';
-sequence       = struct('TR', protocols.TR_s, 'TI', protocols.TI_ms(:)' / 1e3, 'FA', protocols.FA_deg(:)', 'ES', ...
-    protocols.ES_ms / 1e3, ...
-    'nPart', protocols.nPart);
-signal     = @(R1Value) atr.signal(sequence, R1Value, 'Eta', eta);
+sequence       = struct('TR', protocols.TR_s, 'TI', protocols.TI_ms(:)' / 1e3, 'FA', protocols.FA_deg(:)', ...
+    'ES', protocols.ES_ms / 1e3, 'nPart', protocols.nPart);
+signal     = @(R1Value) atr.model.signal(sequence, R1Value, 'Eta', eta);
 signals    = signal(R1);
-[uni, dsr] = atr.contrasts(signals(:, 1), signals(:, 2));
+[uni, dsr] = atr.model.contrasts(signals(:, 1), signals(:, 2));
 x          = 100 * signals(:, 2);
 y          = 100 * signals(:, 1);
 % UNI fold, the DSR kink at S1 = 0 and the ATR wrap at S2 = 0
@@ -121,8 +126,8 @@ arc     = linspace(0, thetaGM, 60);
 plot(axPanelA, 2.2 * cos(arc), 2.2 * sin(arc), 'k-', 'LineWidth', 0.4);
 arrow_head(axPanelA, 2.2 * [cos(thetaGM) sin(thetaGM)], [sin(thetaGM) -cos(thetaGM)], 3 / ptPerUnitA, ...
     2.2 / ptPerUnitA, [0 0 0]);
-text(axPanelA, 2.75, -0.42, '$\theta$', 'FontSize', fontSize.title, 'Interpreter', 'latex', 'HorizontalAlignment', ...
-    'center');
+text(axPanelA, 2.75, -0.42, '$\theta$', 'FontSize', fontSize.title, 'Interpreter', 'latex', ...
+    'HorizontalAlignment', 'center');
 plot(axPanelA, tissue(:, 2), tissue(:, 1), 'o', 'MarkerSize', 3.2, 'MarkerFaceColor', 'k', 'MarkerEdgeColor', 'k');
 % open rings: fold, kink and wrap; then the tissue labels
 ring = {'o', 'MarkerSize', 4.2, 'MarkerFaceColor', 'w', 'LineWidth', 1.1};
@@ -193,9 +198,8 @@ for iMetric = 1:2
         tip       = tip - 0.010 * direction;                  % arrow stops just short of the square
         plot(axPanelC, [pair(1) tip(1)], [pair(2) tip(2)], '-', 'Color', colour, 'LineWidth', 1.2);
         arrow_head(axPanelC, tip, direction, 5 / ptPerUnitC, 3.6 / ptPerUnitC, colour);
-        plot(axPanelC, ends(branch, 1), ends(branch, 2), 's', 'MarkerSize', 4.5, 'MarkerFaceColor', ...
-            0.2 * colour + 0.8, ...
-            'MarkerEdgeColor', colour, 'LineWidth', 0.9);
+        plot(axPanelC, ends(branch, 1), ends(branch, 2), 's', 'MarkerSize', 4.5, ...
+            'MarkerFaceColor', 0.2 * colour + 0.8, 'MarkerEdgeColor', colour, 'LineWidth', 0.9);
     end
     plot(axPanelC, pair(1), pair(2), 'o', 'MarkerSize', 4.4, 'MarkerFaceColor', colour, 'MarkerEdgeColor', colour);
     plot(axPanelC, corners{iMetric}(1), corners{iMetric}(2), ring{:}, 'MarkerEdgeColor', colour);
@@ -216,12 +220,10 @@ for iMetric = 1:2
     else
         text(axPanelC, pair(1), pair(2) - 0.012, sprintf('%.2f', cornerR1), 'HorizontalAlignment', 'center', ...
             'VerticalAlignment', 'top', noteText{:});
-        text(axPanelC, ends(1, 1) - 0.009, ends(1, 2) - 0.008, sprintf('%.2f', values(1)), 'HorizontalAlignment', ...
-            'right', ...
+        text(axPanelC, ends(1, 1) - 0.009, ends(1, 2) - 0.008, sprintf('%.2f', values(1)), ...
+            'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', noteText{:});
+        text(axPanelC, ends(2, 1) + 0.009, ends(2, 2) - 0.008, sprintf('%.2f', values(2)), ...
             'VerticalAlignment', 'top', noteText{:});
-        text(axPanelC, ends(2, 1) + 0.009, ends(2, 2) - 0.008, sprintf('%.2f', values(2)), 'VerticalAlignment', ...
-            'top', ...
-            noteText{:});
         anchor    = [0.03 -0.335];
         alignment = {'HorizontalAlignment', 'center'};
         body      = {'pair ($\bullet$) moved along', sprintf('constant DSR: $R_1$ %.2f', values(1)), ...
@@ -269,7 +271,7 @@ note.tex.write_keys(fullfile(config.work, 'tex', 'keys_fig1.tex'), { ...
     'fig1/dsrw/lo', note.tex.num(numbers.dsrWeightedR1(1), 2); ...
     'fig1/dsrw/hi', note.tex.num(numbers.dsrWeightedR1(2), 2); ...
     'fig1/R1max', sprintf('%g', R1(end)); 'fig1/R1min', sprintf('%g', R1(1))}, 'fig1_principle');
-note.fig.save_figure(fig, fullfile(config.work, 'figures', 'fig1_principle'), 300);
+note.fig.save_figure(fig, fullfile(config.work, 'figures', 'fig1_principle'));
 close(fig);
 end
 
@@ -308,9 +310,8 @@ end
 
 function style_axes(ax, xLimits, yLimits, xTicks, yTicks, fontSize, style)
 % Full frame, ticks inside on all four sides (pgfplots default).
-set(ax, 'XLim', xLimits, 'YLim', yLimits, 'XTick', xTicks, 'YTick', yTicks, 'Box', 'on', 'Layer', 'top', 'TickDir', ...
-    'in', ...
-    'TickLength', [0.012 0.012], 'LineWidth', style.axesLineWidth, 'FontSize', fontSize.tick, ...
+set(ax, 'XLim', xLimits, 'YLim', yLimits, 'XTick', xTicks, 'YTick', yTicks, 'Box', 'on', 'Layer', 'top', ...
+    'TickDir', 'in', 'TickLength', [0.012 0.012], 'LineWidth', style.axesLineWidth, 'FontSize', fontSize.tick, ...
     'TickLabelInterpreter', 'latex', 'XColor', 'k', 'YColor', 'k');
 ax.XTickLabel = arrayfun(@(v) sprintf('$%g$', v), xTicks, 'UniformOutput', false);
 ax.YTickLabel = arrayfun(@(v) sprintf('$%g$', v), yTicks, 'UniformOutput', false);
@@ -335,7 +336,7 @@ function colour_bar(fig, position, colours, vMax, fontSize)
 axBar = axes(fig, 'Units', 'normalized', 'Position', position);
 hold(axBar, 'on');
 % colour scale with ticks every 0.3 s^-1; the last label reads >= vMax
-note.fig.colour_strip(axBar, colours, linspace(0, vMax, size(colours, 1) + 1)', 'vertical');
+note.fig.colour_strip(axBar, colours, linspace(0, vMax, size(colours, 1) + 1)', 'Orientation', 'vertical');
 ticks       = 0:0.3:vMax;
 labels      = arrayfun(@(v) sprintf('$%g$', v), ticks, 'UniformOutput', false);
 labels{end} = sprintf('$\\geq$%.1f', vMax);

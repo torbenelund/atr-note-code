@@ -12,8 +12,10 @@ from the public data set, with the R1 maps made by [atr-toolbox](https://github.
 * MATLAB R2021a or later (tested with R2025a), with the Image Processing Toolbox and the Statistics and Machine
   Learning Toolbox.
 * [atr-toolbox](https://github.com/torbenelund/atr-toolbox), the version in `requirements.json`.
-* The data set `ds-atr-mp2rage` from OpenNeuro ([ds009211](https://openneuro.org/datasets/ds009211), version 1.0.1, doi:[10.18112/openneuro.ds009211.v1.0.1](https://doi.org/10.18112/openneuro.ds009211.v1.0.1)), with its derivatives
-  `derivatives/atr-toolbox` (R1 maps, B1+ maps, tissue maps, NLM-filtered maps and FatNav motion estimates).
+* The data set `ds-atr-mp2rage` from OpenNeuro ([ds009211](https://openneuro.org/datasets/ds009211), version 1.0.1,
+  doi:[10.18112/openneuro.ds009211.v1.0.1](https://doi.org/10.18112/openneuro.ds009211.v1.0.1)), with its
+  derivatives `derivatives/atr-toolbox` (R1 maps, B1+ maps, tissue maps, NLM-filtered maps and FatNav motion
+  estimates).
 
 ## Reproduce the paper
 
@@ -22,7 +24,7 @@ cd atr-note-code
 reproduce('Data', '/path/to/ds-atr-mp2rage', 'Toolbox', '/path/to/atr-toolbox');
 ```
 
-The paths are stored in `config/paths.json`, so later runs need only `reproduce()`. Everything is written to
+The paths are stored in `config/paths.json` (not part of the repository), so later runs need only `reproduce()`. Everything is written to
 `output/`:
 
 | Folder | Content |
@@ -47,28 +49,27 @@ with the eta(R1) lines and NLM strengths of the papers (see the toolbox document
 
 ## Files
 
-| File | Writes |
+| File | What it does |
 |---|---|
-| `reproduce.m` | runs everything in order and compares the keys |
-| `note_setup.m` | the paths (data set, derivatives, toolbox, output) |
-| `analysis/constant_keys.m` | the method constants the paper quotes |
-| `analysis/tissue_r1_ranges.m` | R1 ranges of CSF, GM and WM |
-| `analysis/protocol_table.m` | Table 1 (protocols) and their model properties |
-| `analysis/boundary_voxels.m` | voxels near the ends of the ATR segment |
-| `analysis/paper_numbers.m` | tables of R1-nulling and median R1 |
-| `analysis/acquisition_keys.m` | acquisition facts from the sidecars |
-| `analysis/fatnav_motion.m` | motion during the scans (FatNav) |
-| `analysis/pd_fit.m` | receive field and PD fit used by Figure 4 |
-| `figures/fig1_principle.m` ... `fig4_lookup_failures.m` | Figures 1-4 |
-| `collect_keys.m` | collects the keys into one file |
-| `+note/` | reading the data set, LaTeX keys and tables, figure style, utilities |
-| `config/` | protocols, analysis settings and the subjects and protocols shown in Figures 3 and 4 |
+| `reproduce.m` | runs every step in order, collects the keys and compares them with the published values |
+| `+note/config.m` | the paths (data set, derivatives, toolbox, output) and the settings in `config/` |
+| `+note/data.m` | reads the data set and its derivatives: images, R1 and tissue maps, look-up tables |
+| `+note/numbers.m` | the numbers and tables of the paper: constants, tissue R1 ranges, Table 1, boundary voxels, R1-nulling and medians, acquisition facts, FatNav motion, the PD fit used by Figure 4 |
+| `+note/tex.m` | LaTeX keys and table bodies; collects and reads the keys |
+| `+note/util.m` | smoothing, percentiles, turning points of a curve, receive-field fit |
+| `+note/fig.m` | figure style and drawing helpers |
+| `figures/fig1_principle.m` ... `fig4_lookup_failures.m` | Figures 1-4 and the supplementary versions of Figure 3 |
+| `config/` | protocols, analysis settings and the subjects and regions shown in Figures 3 and 4 |
 | `tests/reference_keys.tex` | the published values of the keys the paper uses |
+
+`help note.numbers` (and the same for the other modules) lists the functions of each module; `help
+note.numbers.<name>` tells what a step reads and writes.
 
 ## Citing
 
-Please cite the paper and the archived version of this repository (Zenodo DOI to be added). The R1 maps are made
-with atr-toolbox; please cite it as given in its README.
+Please cite the paper and the archived version of this repository (version 1.0.0:
+doi:[10.5281/zenodo.25207996](https://doi.org/10.5281/zenodo.25207996)). The R1 maps are made with atr-toolbox;
+please cite it as given in its README.
 
 ## Acknowledgements
 

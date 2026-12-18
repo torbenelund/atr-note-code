@@ -1,5 +1,5 @@
 {
-  "_comment": "Protocols of the paper (names as in the BIDS data set). ses-0: 0.9 mm, slab-selective excitation (Supporting Information only); ses-1: 0.9 mm; ses-2: 0.6 mm; both non-selective. Sequence parameters from the JSON sidecars; echo spacing as measured.",
+  "_comment": "Protocols of the paper (names as in the BIDS data set). ses-0: 0.9 mm, slab-selective excitation (Supporting Information only); ses-1: 0.9 mm; ses-2: 0.6 mm; both non-selective. Sequence parameters from the JSON sidecars; echo spacing as measured. subjects: the participants of the data set; paperSeries: the protocols of each session that the paper reports.",
   "sessions": {"ses-0": {"resolution_mm": 0.9, "excitation": "slab-selective"},
                "ses-1": {"resolution_mm": 0.9, "excitation": "non-selective"},
                "ses-2": {"resolution_mm": 0.6, "excitation": "non-selective"}},
@@ -21,5 +21,5 @@
     {"name": "E900", "ses": "ses-0", "TR_s": 5, "ES_ms": 7.18, "TI_ms": [366, 3000],  "FA_deg": [6, 8], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#e65100"}
   ],
   "subjects": ["sub-01", "sub-02", "sub-03"],
-  "eta_fixed": 0.96
+  "paperSeries": {"ses-1": ["A900", "B900", "C900"], "ses-2": ["A600", "B600", "C600"]}
 }

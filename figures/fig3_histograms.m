@@ -1,36 +1,46 @@
-function fig3_histograms(config, role)
+function fig3_histograms(config, options)
 %FIG3_HISTOGRAMS ATR paper, Figure 3 and its supplementary versions S1 and S2: R1 histograms in the brain.
-%   fig3_histograms(config) draws all three figures of config/fig3_params.json (role main, si1, si2, each one subject);
-%   fig3_histograms(config, role) draws one of them. Each figure has one column per resolution: 0.9 mm (ses-1: A900,
-%   B900, C900), 0.6 mm (ses-2: A600, B600, C600) and the same 0.6 mm maps after non-local-means filtering matched to
-%   the noise of the 0.9 mm maps. Rows 1-4 are the look-ups without correction (UNI 1D, UNI-weighted 2D, DSR-weighted
-%   2D, ATR 1D; B1+ = 1, eta = 0.96); open circles mark each protocol's predicted UNI folds (blue) and DSR kinks (green)
-%   on its own histogram. Row 5 is ATR with the Sa2RAGE B1+ and the linear eta(R1) of the companion paper, with the
-%   cross-protocol SD of the GM (c1 > 0.9) and WM (c2 > 0.9) medians. Brain: c1 + c2 + c3 > 0.5 of each
-%   protocol's R1 segmentation. Densities in s (bin width 0.005 s^-1).
+%   fig3_histograms(config)
+%   fig3_histograms(config, 'Role', role)
 %
-%   The subject of each figure is written as the key fig3/<role>/subject for the caption.
+%   One column per resolution: 0.9 mm (ses-1: A900, B900, C900), 0.6 mm (ses-2: A600, B600, C600) and the same
+%   0.6 mm maps after non-local-means filtering matched to the noise of the 0.9 mm maps. Rows 1-4 are the look-ups
+%   without correction (UNI 1D, UNI-weighted 2D, DSR-weighted 2D, ATR 1D; B1+ = 1, eta of config/analysis.json);
+%   open circles mark each protocol's predicted UNI folds (blue) and DSR kinks (green) on its own histogram. Row 5 is
+%   ATR with the Sa2RAGE B1+ and the linear eta(R1) of the companion paper, with the cross-protocol SD of the GM and
+%   WM medians (probability > tissueThreshold). Brain: c1 + c2 + c3 > brainThreshold of each protocol's R1
+%   segmentation. Densities in s (bin width 0.005 s^-1).
 %
-%   Reads:  config/protocols.json; config/fig3_params.json; toolbox derivatives (R1 maps of the look-ups,
-%           ATR1DEtaR1, NLM-filtered maps, GM/WM/CSF probseg); results/tissue_r1_ranges.json
-%   Writes: figures/fig3_r1_histograms_<role>.{pdf,png}; results/fig3_medians_<role>.json; tex/keys_fig3_<role>.tex
+%   Inputs
+%     config    struct from note.config.setup (default: note.config.setup())
 %
-%   Example: fig3_histograms(note_setup(), 'main')
+%   Options
+%     'Role'    'main', 'si1' or 'si2': one figure of config/fig3_params.json (each one subject); 'all' (default)
+%               draws all three
 %
-%   See also note.fig.manual_legend, note.io.tissue_ranges.
+%   Outputs (files in config.work)
+%     figures/fig3_r1_histograms_<role>.{pdf,png}   the figure
+%     results/fig3_medians_<role>.json              GM and WM medians of every map and their cross-protocol SD
+%     tex/keys_fig3_<role>.tex                      the keys of the text and caption, incl. fig3/<role>/subject
+%
+%   Example
+%     fig3_histograms(note.config.setup(), 'Role', 'main')
+%
+%   See also note.fig.manual_legend, note.data.tissue_ranges.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
 
 arguments
-    config (1, 1) struct = note_setup()
-    role (1, :) char     = 'all'
+    config (1, 1) struct     = note.config.setup()
+    options.Role (1, :) char = 'all'
 end
+role = options.Role;
 % subjects of the three versions (main figure, SI 1, SI 2) from config/fig3_params.json; 'all' draws all
 figureParameters = jsondecode(fileread(fullfile(config.repoRoot, 'config', 'fig3_params.json'))).figures;
 if strcmp(role, 'all')
     for k = 1:numel(figureParameters)
-        fig3_histograms(config, figureParameters(k).role);
+        fig3_histograms(config, 'Role', figureParameters(k).role);
     end
     return
 end
@@ -49,11 +59,14 @@ xLimits      = [0.03 1.6];
 binWidth     = 0.005;
 edges        = 0:binWidth:2;
 centres      = 0.5 * (edges(1:end - 1) + edges(2:end));
-tissueRanges = note.io.tissue_ranges(config);
+tissueRanges = note.data.tissue_ranges(config);
 tissueNames  = {'CSF', 'GM', 'WM'};
 ink          = style.ink;
 nRows        = numel(rows);
 nColumns     = numel(columns);
+
+% tissue and brain thresholds
+analysisParameters = note.config.analysis(config);
 
 % layout (normalised), as the matplotlib original after tight_layout, on 17.56 x 20.57 cm (8.1 in)
 figWidth  = style.width.double;
@@ -80,7 +93,7 @@ results   = struct('subject', subject, 'columns', []);
 sdMedians = zeros(nColumns, 2);
 for iColumn = 1:nColumns
     column     = columns(iColumn);
-    protocols  = note.io.protocols(config, column.ses);
+    protocols  = note.config.protocols(config, 'Session', column.ses);
     protocols  = protocols(ismember({protocols.name}, column.names));
     [~, order] = ismember(column.names, {protocols.name});
     protocols  = protocols(order);
@@ -94,16 +107,16 @@ for iColumn = 1:nColumns
         % tissue probabilities and the brain mask of this series
         tissue = cell(1, 3);
         for n = 1:3
-            tissue{n} = note.io.read_nifti(note.io.tissue_file(config, subject, protocol, n));
+            tissue{n} = note.data.read(note.data.tissue_file(config, subject, protocol, n));
         end
-        brain       = (tissue{1} + tissue{2} + tissue{3}) > 0.5;
+        brain       = (tissue{1} + tissue{2} + tissue{3}) > analysisParameters.brainThreshold;
         % fold (UNI) and kink (DSR) positions of the protocol's look-up
-        lookupTable = note.io.lookup_table(config, subject, protocol);
+        lookupTable = note.data.lookup_table(config, subject, protocol);
         turning.UNI = lookupTable.R1(note.util.turning_points(lookupTable.UNI(:)));
         turning.DSR = lookupTable.R1(note.util.turning_points(lookupTable.DSR(:)));
         for iRow = 1:nRows
             % brain histogram as a density (area 1)
-            R1Map   = note.io.read_nifti(map_file(config, subject, protocol, rows(iRow), column.nlm));
+            R1Map   = note.data.read(map_file(config, subject, protocol, rows(iRow), column.nlm));
             counts  = histcounts(R1Map(brain), edges);
             density = counts / sum(counts) / binWidth;
             axPanel = ax(iRow, iColumn);
@@ -121,7 +134,8 @@ for iColumn = 1:nColumns
             end
             % GM and WM medians of the corrected ATR (last row) for the cross-protocol SD
             if iRow == nRows
-                medians(iProtocol, :) = [median(R1Map(tissue{1} > 0.9)), median(R1Map(tissue{2} > 0.9))];
+                medians(iProtocol, :) = [median(R1Map(tissue{1} > analysisParameters.tissueThreshold)), ...
+                    median(R1Map(tissue{2} > analysisParameters.tissueThreshold))];
             end
         end
     end
@@ -139,9 +153,8 @@ for iColumn = 1:nColumns
     results.columns(iColumn).sdWM      = sdMedians(iColumn, 2);
 
     % column title, and a protocol legend except in the NLM column
-    title(ax(1, iColumn), ['\textbf{' column.title '}'], 'FontSize', style.fontSize.title, 'Interpreter', ...
-        style.interpreter, ...
-        'Color', ink, 'FontWeight', 'normal');
+    title(ax(1, iColumn), ['\textbf{' column.title '}'], 'FontSize', style.fontSize.title, ...
+        'Interpreter', style.interpreter, 'Color', ink, 'FontWeight', 'normal');
     if ~column.nlm
         entries = arrayfun(@(protocol) struct('label', sprintf('%s$_{%s}$', protocol.name(1), protocol.name(2:end)), ...
             'lineSpec', '-', 'props', {{'Color', note.fig.hex_to_rgb(protocol.colour), 'LineWidth', 1.4}}), protocols);
@@ -154,7 +167,7 @@ for iRow = 1:nRows
     % one y range per row, as matplotlib's autoscale with some headroom
     high    = 1.05 * yMax(iRow) * (1.12 + 0.20 * (iRow == nRows));      % matplotlib autoscale margin, then headroom
     yLimits = [-0.06 * high, high];
-    yTicks  = note.fig.nice_ticks(high, 4);
+    yTicks  = note.fig.nice_ticks(high, 'MaxBins', 4);
     for iColumn = 1:nColumns
         axPanel = ax(iRow, iColumn);
         if iRow == nRows
@@ -162,15 +175,13 @@ for iRow = 1:nRows
         end
         % tissue ranges as shaded bands (names in the top row)
         for iTissue = 1:3
-            range = tissueRanges.(tissueNames{iTissue});
-            patch(axPanel, range([1 2 2 1]), yLimits([1 1 2 2]), style.tissue.(tissueNames{iTissue}), 'FaceAlpha', ...
-                0.45, ...
-                'EdgeColor', 'none');
+            tissueRange = tissueRanges.(tissueNames{iTissue});
+            patch(axPanel, tissueRange([1 2 2 1]), yLimits([1 1 2 2]), style.tissue.(tissueNames{iTissue}), ...
+                'FaceAlpha', 0.45, 'EdgeColor', 'none');
             if iRow == 1
-                text(axPanel, mean(range), yLimits(1) + 0.995 * diff(yLimits), tissueNames{iTissue}, 'FontSize', ...
-                    5.8, ...
-                    'Color', [0.35 0.35 0.35], 'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', ...
-                    'Interpreter', style.interpreter);
+                text(axPanel, mean(tissueRange), yLimits(1) + 0.995 * diff(yLimits), tissueNames{iTissue}, ...
+                    'FontSize', 5.8, 'Color', [0.35 0.35 0.35], 'HorizontalAlignment', 'center', ...
+                    'VerticalAlignment', 'top', 'Interpreter', style.interpreter);
             end
         end
         plot(axPanel, xLimits, [0 0], '-', 'Color', [0.55 0.55 0.55], 'LineWidth', 0.6);
@@ -180,7 +191,7 @@ for iRow = 1:nRows
             'LineWidth', style.axesLineWidth, 'XColor', ink, 'YColor', ink, 'FontSize', style.fontSize.tick, ...
             'TickLabelInterpreter', style.interpreter, 'TickLength', [2.5 2.5] / 148.9, 'YTick', yTicks, ...
             'XTick', [0.5 1.0 1.5]);
-        note.fig.draw_frame(axPanel, style.axesLineWidth, ink);
+        note.fig.draw_frame(axPanel, 'LineWidth', style.axesLineWidth, 'Colour', ink);
         if iColumn == 1
             axPanel.YTickLabel = arrayfun(@(v) sprintf('$%g$', v), yTicks, 'UniformOutput', false);
         else
@@ -194,8 +205,8 @@ for iRow = 1:nRows
             axPanel.XTickLabel = {'$0.5$', '$1.0$', '$1.5$'};
             minorLength        = 1.4 / (axHeight * figHeight / 2.54 * 72) * diff(yLimits);
             for x = setdiff(round(0.1:0.1:1.5, 1), [0.5 1.0 1.5])
-                plot(axPanel, [x x], yLimits(1) - [0 minorLength], '-', 'Color', ink, 'LineWidth', 0.4, 'Clipping', ...
-                    'off');
+                plot(axPanel, [x x], yLimits(1) - [0 minorLength], '-', 'Color', ink, 'LineWidth', 0.4, ...
+                    'Clipping', 'off');
             end
             xlabel(axPanel, '$R_1$ [s$^{-1}$]', 'FontSize', style.fontSize.base, 'Interpreter', style.interpreter, ...
                 'Color', ink);
@@ -224,15 +235,15 @@ end
 writelines(jsonencode(results, 'PrettyPrint', true), fullfile(resultsFolder, sprintf('fig3_medians_%s.json', role)));
 note.tex.write_keys(fullfile(config.work, 'tex', sprintf('keys_fig3_%s.tex', role)), ...
     {sprintf('fig3/%s/subject', role), sprintf('%d', sscanf(subject, 'sub-%d'))}, 'fig3_histograms');
-note.fig.save_figure(fig, fullfile(config.work, 'figures', sprintf('fig3_r1_histograms_%s', role)), 300);
+note.fig.save_figure(fig, fullfile(config.work, 'figures', sprintf('fig3_r1_histograms_%s', role)));
 close(fig);
 end
 
 function file = map_file(config, subject, protocol, row, nlm)
 % R1 map of one look-up row; nlm true: the NLM-filtered map of the toolbox.
 if nlm
-    file = note.io.find_derivative(config, subject, protocol, [row.desc 'NLMmatch']);
+    file = note.data.derivative(config, subject, protocol, [row.desc 'NLM']);
 else
-    file = note.io.find_derivative(config, subject, protocol, row.desc);
+    file = note.data.derivative(config, subject, protocol, row.desc);
 end
 end

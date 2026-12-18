@@ -1,6 +1,9 @@
-function fig4_lookup_failures(config, parameterFile)
+function fig4_lookup_failures(config, options)
 %FIG4_LOOKUP_FAILURES ATR paper, Figure 4: where and how the look-ups fail.
-%   fig4_lookup_failures(config, parameterFile) draws, for one protocol and subject (config/fig4_params.json):
+%   fig4_lookup_failures(config)
+%   fig4_lookup_failures(config, 'ParameterFile', parameterFile)
+%
+%   Draws, for one protocol and subject:
 %     top row  the signal pairs (S2, S1) of all brain voxels in the plane of Figure 1a, coloured by the R1 of the
 %              UNI 1D-LUT (left) and the ATR 1D-LUT (right), banded batlow, with the model curve (B1+ = 1, eta 0.96);
 %     rows 1-4 one per look-up (UNI 1D, UNI-weighted 2D, DSR-weighted 2D, ATR 1D): an R1 map of a CSF/GM region,
@@ -10,28 +13,35 @@ function fig4_lookup_failures(config, parameterFile)
 %   The maximum-likelihood phi for white Gaussian noise is arg(I1^2 + I2^2)/2; s_j = Re(exp(-i phi) I_j), with the
 %   sign chosen so that s2 >= 0. The angle of (s2, s1) is then pi*ATR. Each voxel is divided by a smooth amplitude
 %   field and a tissue proton density (PD): A_v = |s| / (PD |S_model(R1)|), smoothed by a normalised Gaussian
-%   convolution (sigma 10 mm) in the brain mask, so the voxels scatter around the model curve. The model for the
-%   normalisation is the corrected one (brain-median B1+, eta(R1) fitted to the eta map, ATR R1 with Sa2RAGE B1+);
-%   the tissue PD is the mean of the fits on the other protocols of the session.
+%   convolution (sigmaMm of the parameter file) in the brain mask, so the voxels scatter around the model curve. The
+%   model for the normalisation is the corrected one (brain-median B1+, eta(R1) fitted to the eta map, ATR R1 with
+%   Sa2RAGE B1+); the tissue PD is the mean of the fits on the other protocols of the session
+%   (results/pd_fit_<session>.json).
 %
-%   Reads:  config/protocols.json; config/analysis.json; config/fig4_params.json; complex INV1/INV2 and
-%           sidecars of the data set; toolbox derivatives (R1 maps, ATR1DEtaR1 + eta, B1inMP2RAGE, GM/WM/CSF
-%           probseg); results/pd_fit_<session>.json
-%   Writes: figures/fig4_lookup_failures.{pdf,png}; results/fig4_numbers_<subject>_<protocol>.json;
-%           tex/keys_fig4.tex
+%   Inputs
+%     config          struct from note.config.setup (default: note.config.setup())
 %
-%   See also note.fig.banded_batlow, atr.signal, note.io.recon_files.
+%   Options
+%     'ParameterFile'  JSON file with subject, protocol, regions, marks and scale (default config/fig4_params.json)
+%
+%   Outputs (files in config.work)
+%     figures/fig4_lookup_failures.{pdf,png}           the figure
+%     results/fig4_numbers_<subject>_<protocol>.json   tissue medians, eta line, PD, key points and zoom windows
+%     tex/keys_fig4.tex                                the keys of the text and caption
+%
+%   See also note.fig.banded_batlow, atr.model.signal, note.data.recon_files.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
 
 arguments
-    config (1, 1) struct      = note_setup()
-    parameterFile (1, :) char = fullfile(fileparts(fileparts(mfilename('fullpath'))), 'config', 'fig4_params.json')
+    config (1, 1) struct              = note.config.setup()
+    options.ParameterFile (1, :) char = fullfile(config.repoRoot, 'config', 'fig4_params.json')
 end
+parameterFile = options.ParameterFile;
 % --- settings: subject, protocol, regions and scale from config/fig4_params.json; look-ups and colours ---
 parameters         = jsondecode(fileread(parameterFile));
-analysisParameters = note.io.analysis_config(config);
+analysisParameters = note.config.analysis(config);
 style              = note.fig.style();
 lookups            = {'UNI1D', 'UNIw2D', 'DSRw2D', 'ATR1D'};
 lookupLabels       = {'UNI 1D-LUT', 'UNI-weighted 2D-LUT', 'DSR-weighted 2D-LUT', 'ATR 1D-LUT'};
@@ -40,26 +50,25 @@ zoomColours        = {note.fig.hex_to_rgb('#d62728'), note.fig.hex_to_rgb('#ff7f
 [colours, edges]   = note.fig.banded_batlow(parameters.vMax);
 
 % ---- protocol, model and look-up table -----------------------------------------------------------------------
-protocols             = note.io.protocols(config, parameters.session);
+protocols             = note.config.protocols(config, 'Session', parameters.session);
 protocols             = protocols(strcmp({protocols.name}, parameters.protocol));
-lookupTable           = note.io.lookup_table(config, parameters.subject, protocols);
+lookupTable           = note.data.lookup_table(config, parameters.subject, protocols);
 lookupTableParameters = lookupTable.MP2RAGE;
 R1Grid = lookupTable.R1(:);
 % model signal pair on the R1 grid of the look-up, for a given eta and B1+
-model  = @(eta, B1) atr.signal(struct('TR', lookupTableParameters.TR, 'TI', lookupTableParameters.TIs, 'FA', ...
-    lookupTableParameters.FlipDegrees, 'ES', ...
-    lookupTableParameters.TRFLASH, ...
-    'nPart', lookupTableParameters.NZslices), R1Grid, 'B1', B1, 'Eta', eta);
+model  = @(eta, B1) atr.model.signal(struct('TR', lookupTableParameters.TR, 'TI', lookupTableParameters.TIs, ...
+    'FA', lookupTableParameters.FlipDegrees, 'ES', lookupTableParameters.TRFLASH, 'nPart', ...
+    lookupTableParameters.NZslices), R1Grid, 'B1', B1, 'Eta', eta);
 Smodel         = model(lookupTable.invEff, lookupTable.B1);
 % check: the model reproduces the UNI and DSR of the look-up table
-uniModel   = atr.contrasts(Smodel(:, 1), Smodel(:, 2));
+uniModel   = atr.model.contrasts(Smodel(:, 1), Smodel(:, 2));
 dsrModel   = (abs(Smodel(:, 1)) - abs(Smodel(:, 2))) ./ (2 * (abs(Smodel(:, 1)) + abs(Smodel(:, 2))));
 modelError = max([abs(uniModel - lookupTable.UNI(:)); abs(dsrModel - lookupTable.DSR(:))]);
-assert(modelError < 1e-6, 'atr:fig4', 'The signal model does not reproduce the LUT (%.1e).', modelError);
+assert(modelError < 1e-6, 'note:fig4', 'The signal model does not reproduce the LUT (%.1e).', modelError);
 
 % ---- data ------------------------------------------------------------------------------------------------------
-read  = @(file) double(note.io.read_nifti(file));
-recon = note.io.recon_files(config, parameters.subject, protocols);
+read  = @(file) double(note.data.read(file));
+recon = note.data.recon_files(config, parameters.subject, protocols);
 % complex INV1 and INV2 of the series, tissue maps, the four R1 maps and the corrected ATR (B1+, eta(R1))
 I1          = complex(read(recon.inv1Real), read(recon.inv1Imag));
 I2          = complex(read(recon.inv2Real), read(recon.inv2Imag));
@@ -67,16 +76,16 @@ reconHeader = niftiinfo(recon.inv1Real);
 voxelSize   = reconHeader.PixelDimensions(1:3);
 tissue      = cell(1, 3);
 for n = 1:3
-    tissue{n} = read(note.io.tissue_file(config, parameters.subject, protocols, n));
+    tissue{n} = read(note.data.tissue_file(config, parameters.subject, protocols, n));
 end
-brain = (tissue{1} + tissue{2} + tissue{3}) > 0.5;
+brain = (tissue{1} + tissue{2} + tissue{3}) > analysisParameters.brainThreshold;
 R1    = struct();
 for k = 1:4
-    R1.(lookups{k}) = read(note.io.find_derivative(config, parameters.subject, protocols, lookups{k}));
+    R1.(lookups{k}) = read(note.data.derivative(config, parameters.subject, protocols, lookups{k}));
 end
-R1Corrected = read(note.io.find_derivative(config, parameters.subject, protocols, 'ATR1DEtaR1'));
-etaMap      = read(note.io.find_derivative(config, parameters.subject, protocols, 'ATR1DEtaR1', 'eta'));
-B1Map       = read(note.io.find_derivative(config, parameters.subject, protocols, 'B1inMP2RAGE', 'B1map'));
+R1Corrected = read(note.data.derivative(config, parameters.subject, protocols, 'ATR1DEtaR1'));
+etaMap      = read(note.data.derivative(config, parameters.subject, protocols, 'ATR1DEtaR1', 'Suffix', 'eta'));
+B1Map       = read(note.data.derivative(config, parameters.subject, protocols, 'B1inMP2RAGE', 'Suffix', 'TB1map'));
 
 % corrected model: linear eta(R1) fitted to the eta map, brain-median B1+
 % voxels with R1 and eta inside the fit range; eta clipped to [0.75, 1]
@@ -90,7 +99,6 @@ B1Median = median(B1Map(brain & B1Map > 0));
 S1Model  = model(etaFunction(R1Grid), B1Median);
 clear R1Brain etaBrain etaMap B1Map
 
-% maximum-likelihood common phase
 % remove the common phase of INV1 and INV2 (maximum likelihood), so both become real
 rotation = exp(-0.5i * angle(I1 .^ 2 + I2 .^ 2));
 s1       = real(rotation .* I1);
@@ -131,7 +139,8 @@ R1Voxel = struct();
 for k = 1:4
     R1Voxel.(lookups{k}) = R1.(lookups{k})(brain);
 end
-tissueVoxel = cellfun(@(probability) probability(brain) > 0.9, tissue, 'UniformOutput', false);
+tissueVoxel = cellfun(@(probability) probability(brain) > analysisParameters.tissueThreshold, tissue, ...
+    'UniformOutput', false);
 clear s1 s2 amplitude
 
 % ---- numbers of the Results ------------------------------------------------------------------------------------
@@ -141,16 +150,17 @@ numbers = struct('subject', parameters.subject, 'protocol', parameters.protocol,
 tissueNames = {'GM', 'WM', 'CSF'};
 % tissue medians of every look-up and the share of voxels that differ from the ATR by more than r1DiffThreshold
 for iTissue = 1:3
+    inTissue = tissue{iTissue} > analysisParameters.tissueThreshold;
     for k = 1:4
-        numbers.median.(tissueNames{iTissue}).(lookups{k}) = median(R1.(lookups{k})(tissue{iTissue} > 0.9));
+        numbers.median.(tissueNames{iTissue}).(lookups{k}) = median(R1.(lookups{k})(inTissue));
     end
     for k = 1:3
-        differenceR1 = abs(R1.(lookups{k})(tissue{iTissue} > 0.9) - R1.ATR1D(tissue{iTissue} > 0.9));
+        differenceR1 = abs(R1.(lookups{k})(inTissue) - R1.ATR1D(inTissue));
         numbers.fracDiffGt005.(tissueNames{iTissue}).(lookups{k}) = 100 ...
             * mean(differenceR1 > analysisParameters.r1DiffThreshold);
     end
 end
-clear differenceR1
+clear differenceR1 inTissue
 
 % ---- key points of the model curves ------------------------------------------------------------------------
 curve0            = key_points(Smodel, parameters.scale);
@@ -161,8 +171,8 @@ numbers.keyPoints = struct('type', curve0.type, 'R1', num2cell(R1Grid(curve0.ind
 keyCSF = zeros(0, 2);
 keyWM  = zeros(0, 2);
 % key points that lie in populated parts of the plane widen the zoom windows (CSF: R1 < 0.8; WM)
-for probability = {curve0, curve1}
-    curve = probability{1};
+for curveSet = {curve0, curve1}
+    curve = curveSet{1};
     for k = 1:numel(curve.index)
         i     = curve.index(k);
         point = [curve.x(i), curve.y(i)];
@@ -188,8 +198,8 @@ whole.xlim(2)       = parameters.topXMax;
 numbers.zoomWindows = struct('whole', whole, 'csf', zooms(1), 'wm', zooms(2));
 
 % ---- region slices (canonical orientation) ------------------------------------------------------------------
-[~, regions] = region_setup(@(key) note.io.find_derivative(config, parameters.subject, protocols, key), ...
-    @(n) note.io.tissue_file(config, parameters.subject, protocols, n), lookups, parameters.regions);
+[~, regions] = region_setup(@(key) note.data.derivative(config, parameters.subject, protocols, key), ...
+    @(n) note.data.tissue_file(config, parameters.subject, protocols, n), lookups, parameters.regions);
 
 % ---- layout (inches; as the matplotlib original) ------------------------------------------------------------
 figWidth   = style.width.double / 2.54;
@@ -230,10 +240,10 @@ plane.keyColour = keyColour;
 
 % top row: whole curve, UNI 1D-LUT and ATR 1D-LUT
 % UNI 1D-LUT (left) and ATR 1D-LUT (right): all voxels coloured by the look-up's R1
-for probability = 1:2
+for iPanel = 1:2
     k       = [1 4];
-    axPanel = axes(fig, 'Units', 'normalized', 'Position', topPosition(probability, :));
-    rgb     = note.fig.banded_colour(R1Voxel.(lookups{k(probability)}), colours, edges);
+    axPanel = axes(fig, 'Units', 'normalized', 'Position', topPosition(iPanel, :));
+    rgb     = note.fig.banded_colour(R1Voxel.(lookups{k(iPanel)}), colours, edges);
     sizePt  = [topWidth topHeight] * 72;
     draw_plane(axPanel, plane, rgb, whole, figWidth * 0.45, sizePt);
     % frames of the two zoom windows
@@ -242,11 +252,11 @@ for probability = 1:2
             diff(zooms(z).ylim)], ...
             'EdgeColor', zoomColours{z}, 'LineWidth', 0.8);
     end
-    if probability == 1
+    if iPanel == 1
         place_labels(axPanel, plane, whole, sizePt, zooms);
         ylabel(axPanel, '$S_1\times100$ [a.u.]', 'FontSize', 7, 'Interpreter', 'latex');
     end
-    text(axPanel, 0.03, 0.96, ['\textbf{' lookupLabels{k(probability)} '}'], 'Units', 'normalized', 'FontSize', 7, ...
+    text(axPanel, 0.03, 0.96, ['\textbf{' lookupLabels{k(iPanel)} '}'], 'Units', 'normalized', 'FontSize', 7, ...
         'Interpreter', 'latex', 'VerticalAlignment', 'top', 'BackgroundColor', 'w', 'Margin', 1);
     xlabel(axPanel, '$S_2\times100$ [a.u.]', 'FontSize', 7, 'Interpreter', 'latex');
 end
@@ -262,7 +272,7 @@ for iRow = 1:4
         axPanel = axes(fig, 'Units', 'normalized', ...
             'Position', [columnLeft(iColumn), rowBottom(iRow), aspect(iColumn) * cellHeight / figWidth, ...
             cellHeight / figHeight]);
-        % | iCol == 4|image of the region slice
+        % columns 1 and 4: the R1 map of a region slice
         if iColumn == 1 || iColumn == 4
             iRegion = 1 + (iColumn == 4);
             draw_region(axPanel, regions(iRegion), key, iRegion, parameters.marks, style);
@@ -301,7 +311,6 @@ for iRegion = 1:2
 end
 banded_bar(fig, [rightEdge - barWidth, topPosition(1, 2), barWidth, topPosition(1, 4)], colours, parameters.vMax);
 
-% title line
 % title line over the whole figure
 overlay   = axes(fig, 'Units', 'normalized', 'Position', [0 0 1 1], 'Visible', 'off', 'XLim', [0 1], 'YLim', [0 1]);
 planeName = @(region) sprintf('%s $%s$ = %g mm', region.planeName, region.axisName, region.position);
@@ -331,18 +340,18 @@ note.tex.write_keys(fullfile(config.work, 'tex', 'keys_fig4.tex'), { ...
     'fig4/region1/grey/hi', note.tex.num(parameters.regions(1).greyRange(2), 1); ...
     'fig4/region2/grey/lo', sprintf('%g', parameters.regions(2).greyRange(1)); ...
     'fig4/region2/grey/hi', note.tex.num(parameters.regions(2).greyRange(2), 1)}, 'fig4_lookup_failures');
-note.fig.save_figure(fig, fullfile(config.work, 'figures', 'fig4_lookup_failures'), 300);
+note.fig.save_figure(fig, fullfile(config.work, 'figures', 'fig4_lookup_failures'));
 close(fig);
 end
 
 % =============================================================================================================
 
 function pd = tissue_pd(config, subject, protocol)
-% Tissue PD [GM WM CSF]: mean of the fits (analysis/pd_fit.m, model ME) on the other protocols of the session.
+% Tissue PD [GM WM CSF]: mean of the fits (note.numbers.pd_fit, model ME) on the other protocols of the session.
 fits   = jsondecode(fileread(fullfile(config.work, 'results', sprintf('pd_fit_%s.json', protocol.ses))));
-others = note.io.protocols(config, protocol.ses);
-others = others(~strcmp({others.name}, protocol.name) & ismember({others.name}, {'A900', 'B900', 'C900', ...
-    'A600', 'B600', 'C600'}));
+others = note.config.protocols(config, 'Session', protocol.ses);
+others = others(~strcmp({others.name}, protocol.name) & ismember({others.name}, ...
+    {'A900', 'B900', 'C900', 'A600', 'B600', 'C600'}));
 % PD of each other protocol from results/pd_fit_<session>.json
 pd = zeros(numel(others), 3);
 for k = 1:numel(others)
@@ -439,7 +448,7 @@ ax.XTick      = note.fig.auto_ticks(limits.xlim, min(9, floor(sizePt(1) / 18)));
 ax.YTick      = note.fig.auto_ticks(limits.ylim, min(9, floor(sizePt(2) / 12)));
 ax.XTickLabel = tick_labels(ax.XTick);
 ax.YTickLabel = tick_labels(ax.YTick);
-note.fig.draw_frame(ax, 0.8, 'k');
+note.fig.draw_frame(ax, 'LineWidth', 0.8, 'Colour', 'k');
 ax.XLim = limits.xlim;
 ax.YLim = limits.ylim;
 end
@@ -546,7 +555,7 @@ for k = 1:numel(curve.index)
             labelX = pointX + dx - shift;
             labelY = pointY + dy - boxHeight / 2;
             box    = [labelX, labelY, labelX + boxWidth, labelY + boxHeight];
-            % | box(2) < 2|inside the axes and clear of the panel name in the upper left
+            % the label box must lie inside the axes and clear of the panel name in the upper left
             if box(1) < 2 || box(2) < 2 || box(3) > widthPt - 2 || box(4) > heightPt - 2
                 continue
             end
@@ -577,8 +586,8 @@ for k = 1:numel(curve.index)
         % keep the 25 cheapest candidates per label
         [~, order] = sort(list(:, 1));
         list       = list(order(1:min(25, end)), :);
-        %#ok<AGROW>
-        candidates{end + 1} = struct('i', i, 'label', curve.label{k}, 'px', pointX, 'py', pointY, 'list', list);
+        candidates{end + 1} = struct('i', i, 'label', curve.label{k}, 'px', pointX, 'py', pointY, ...
+            'list', list); %#ok<AGROW>
     end
 end
 nLabels = numel(candidates);
@@ -691,14 +700,14 @@ volumes = struct();
 for k = 1:numel(lookups)
     file = R1File(lookups{k});
     info = niftiinfo(file);
-    [volumes.(lookups{k}), affine] = to_canonical(double(note.io.read_nifti(file)), nifti_affine(info));
+    [volumes.(lookups{k}), affine] = to_canonical(double(note.data.read(file)), nifti_affine(info));
 end
 brain = 0;
 for n = 1:3
     file  = tissueFile(n);
-    brain = brain + to_canonical(double(note.io.read_nifti(file)), nifti_affine(niftiinfo(file)));
+    brain = brain + to_canonical(double(note.data.read(file)), nifti_affine(niftiinfo(file)));
 end
-brain   = brain > 0.5;
+brain   = brain > 0.5;                                           % c1 + c2 + c3 > 0.5, as brainThreshold
 % voxel size along each axis
 voxel   = sqrt(sum(affine(1:3, 1:3) .^ 2, 1));
 regions = struct('title', {}, 'planeName', {}, 'axisName', {}, 'position', {}, 'crop', {}, 'brain', {}, ...
@@ -770,7 +779,7 @@ end
 function affine = nifti_affine(info)
 % Voxel (0-based) to world matrix from the sform of the header.
 raw = info.raw;
-assert(raw.sform_code > 0, 'atr:fig4', 'No sform in %s.', info.Filename);
+assert(raw.sform_code > 0, 'note:fig4', 'No sform in %s.', info.Filename);
 affine = [raw.srow_x; raw.srow_y; raw.srow_z; 0 0 0 1];
 end
 
@@ -873,20 +882,20 @@ rectangle(ax, 'Position', [centre(1) - (ellipseWidth - 1.1) / 2, centre(2) - (el
     'Curvature', [1 1], 'EdgeColor', 'w', 'LineWidth', 0.5);
 end
 
-function grey_bar(fig, position, range)
+function grey_bar(fig, position, greyRange)
 % Horizontal grey-scale colour bar with numbers at both end points.
 axBar = axes(fig, 'Units', 'normalized', 'Position', position);
 hold(axBar, 'on');
-note.fig.colour_strip(axBar, gray(256), linspace(range(1), range(2), 257)', 'horizontal');
+note.fig.colour_strip(axBar, gray(256), linspace(greyRange(1), greyRange(2), 257)', 'Orientation', 'horizontal');
 % ticks at both ends and at multiples of 0.5 not too close to them
-low        = range(1);
-high       = range(2);
+low        = greyRange(1);
+high       = greyRange(2);
 ticks      = unique([low, high, 0:0.5:high - 1e-9]);
 ticks      = ticks(ticks == low | ticks == high | (ticks > low + 0.15 & ticks < high - 0.15));
 tickLength = [2.5 2.5] / (position(3) * fig.Position(3) * 72);   % 2.5 pt in units of the bar length
-set(axBar, 'XLim', range, 'YLim', [0 1], 'YTick', [], 'XTick', ticks, 'TickDir', 'out', 'LineWidth', 0.5, ...
+set(axBar, 'XLim', greyRange, 'YLim', [0 1], 'YTick', [], 'XTick', ticks, 'TickDir', 'out', 'LineWidth', 0.5, ...
     'FontSize', 6.5, 'TickLabelInterpreter', 'latex', 'Box', 'off', 'TickLength', tickLength, 'Layer', 'top');
-note.fig.draw_frame(axBar, 0.5, 'k');
+note.fig.draw_frame(axBar, 'LineWidth', 0.5, 'Colour', 'k');
 axBar.XTickLabel = arrayfun(@(v) sprintf('$%.1f$', v), ticks, 'UniformOutput', false);
 xlabel(axBar, '$R_1$ [s$^{-1}$]', 'FontSize', 7, 'Interpreter', 'latex');
 end
@@ -895,7 +904,7 @@ function banded_bar(fig, position, colours, vMax)
 % Vertical colour bar of the banded batlow scale, the last label marked >= vMax.
 axBar = axes(fig, 'Units', 'normalized', 'Position', position);
 hold(axBar, 'on');
-note.fig.colour_strip(axBar, colours, linspace(0, vMax, size(colours, 1) + 1)', 'vertical');
+note.fig.colour_strip(axBar, colours, linspace(0, vMax, size(colours, 1) + 1)', 'Orientation', 'vertical');
 % ticks every 0.3 s^-1; the last label reads >= vMax
 ticks       = 0:0.3:vMax;
 labels      = arrayfun(@(v) sprintf('$%.1f$', v), ticks, 'UniformOutput', false);

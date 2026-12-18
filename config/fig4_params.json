@@ -1,5 +1,5 @@
 {
-  "_comment": "Figure 4 of the ATR paper (where and how the look-ups fail). Region planes: 'sag' (normal x; region = y, z, half width[, half height] in mm), 'cor' (normal y; region = x, z, ...), 'ax' (normal z; region = x, y, ...). Marks: ellipses in the contrast colour (centre and radii in in-plane world mm) that replace the automatic ring of that look-up and region. Values as used for the submitted figure (command of 20.11.2026).",
+  "_comment": "Figure 4 of the ATR paper (where and how the look-ups fail). Region planes: 'sag' (normal x; region = y, z, half width[, half height] in mm), 'cor' (normal y; region = x, z, ...), 'ax' (normal z; region = x, y, ...). Marks: ellipses in the contrast colour (centre and radii in in-plane world mm) that replace the automatic ring of that look-up and region. Values as used for the published figure.",
   "subject": "sub-03",
   "protocol": "A900",
   "session": "ses-1",

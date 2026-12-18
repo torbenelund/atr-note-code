@@ -1,6 +1,13 @@
 classdef fig
-%FIG Figure style and drawing helpers.
-%   Static functions, called as <package>.fig.<name>(...); help <package>.fig.<name> gives the details.
+%FIG Figure style and drawing helpers shared by the figures of both papers.
+%   note.fig.style            sizes, colours and fonts
+%   note.fig.batlow, note.fig.banded_batlow, note.fig.banded_colour   colour scales
+%   note.fig.hex_to_rgb       '#rrggbb' to RGB
+%   note.fig.auto_ticks, note.fig.nice_ticks   tick values as matplotlib chooses them
+%   note.fig.draw_frame, note.fig.manual_legend, note.fig.colour_strip, note.fig.pixel_patch   drawing
+%   note.fig.simplify_line    fewer points of a curve without a visible change
+%   note.fig.save_figure      vector PDF and PNG
+%   help note.fig.<name> gives the details of each.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
@@ -8,11 +15,20 @@ classdef fig
     methods (Static)
 
         function ticks = auto_ticks(limits, maxBins)
-        %AUTO_TICKS Tick values within limits with a 1-2-2.5-5 step and at most maxBins intervals (matplotlib's
-        %   AutoLocator).
-        %   ticks = note.fig.auto_ticks(limits, maxBins). For matplotlib's choice of maxBins use
-        %   min(9, floor(axisLengthPt / (3 * fontSizePt))) for x axes and min(9, floor(axisLengthPt / (2 * fontSizePt)))
-        %   for y axes.
+        %AUTO_TICKS Tick values within limits with a 1-2-2.5-5 step and at most maxBins intervals.
+        %   ticks = note.fig.auto_ticks(limits, maxBins)
+        %
+        %   As matplotlib's AutoLocator. Its choice of maxBins is min(9, floor(axisLengthPt / (3 * fontSizePt))) for
+        %   x axes and min(9, floor(axisLengthPt / (2 * fontSizePt))) for y axes.
+        %
+        %   Inputs
+        %     limits     1 x 2, the axis limits
+        %     maxBins    the largest number of intervals between ticks
+        %
+        %   Outputs
+        %     ticks      row vector of tick values within limits
+        %
+        %   See also note.fig.nice_ticks.
 
         arguments
             limits (1, 2) double
@@ -32,10 +48,27 @@ classdef fig
 
         function [colours, edges] = banded_batlow(vMax, options)
         %BANDED_BATLOW Batlow in discrete hue steps with thin dark iso-value stripes (colour scale of Figures 1 and 4).
-        %   [colours, edges] = note.fig.banded_batlow(vMax) returns one colour per fine bin edges(k) <= v < edges(k+1),
-        %   0 <= v < vMax. The hue changes every Step; bins within DarkWidth/2 of a multiple of Period are darkened by
-        %   Darken. Values are mapped with note.fig.banded_colour.
-        %   Options: Step (0.005), Period (2/30), DarkWidth (0.02), Darken (0.45), Fine (0.001).
+        %   [colours, edges] = note.fig.banded_batlow(vMax)
+        %   [colours, edges] = note.fig.banded_batlow(vMax, Name, Value)
+        %
+        %   One colour per fine bin edges(k) <= v < edges(k + 1), 0 <= v < vMax. The hue changes every Step; bins within
+        %   DarkWidth / 2 of a multiple of Period are darkened by Darken. Map values with note.fig.banded_colour.
+        %
+        %   Inputs
+        %     vMax          upper end of the scale (default 1.8)
+        %
+        %   Options
+        %     'Step'        width of one hue step (default 0.005)
+        %     'Period'      distance between the dark stripes (default 2/30)
+        %     'DarkWidth'   width of a dark stripe (default 0.02)
+        %     'Darken'      darkening of the stripes, 0 to 1 (default 0.45)
+        %     'Fine'        width of the fine bins (default 0.001)
+        %
+        %   Outputs
+        %     colours       nBins x 3 RGB in [0, 1]
+        %     edges         (nBins + 1) x 1 bin edges
+        %
+        %   See also note.fig.banded_colour, note.fig.batlow.
 
         arguments
             vMax (1, 1) double {mustBePositive} = 1.8
@@ -60,10 +93,26 @@ classdef fig
 
         function rgb = banded_colour(values, colours, edges)
         %BANDED_COLOUR RGB of values on a banded colour scale from note.fig.banded_batlow.
-        %   rgb = note.fig.banded_colour(values, colours, edges) returns numel(values) x 3. Values at or above the last
-        %   edge get the last colour, values below 0 the first; NaN gives black.
+        %   rgb = note.fig.banded_colour(values, colours, edges)
+        %
+        %   Inputs
+        %     values     array of values
+        %     colours    nBins x 3, edges (nBins + 1) x 1: the scale from note.fig.banded_batlow
+        %     edges      the bin edges of the scale
+        %
+        %   Outputs
+        %     rgb        numel(values) x 3; values at or above the last edge get the last colour, values below 0 the
+        %                first; NaN gives black
+        %
+        %   See also note.fig.banded_batlow.
 
         % bin of each value (clamped to the scale); NaN stays black
+
+        arguments
+            values {mustBeNumeric}
+            colours (:, 3) {mustBeNumeric}
+            edges {mustBeNumeric}
+        end
         index         = discretize(min(max(values(:), edges(1)), edges(end) - 1e-6), edges);
         rgb           = zeros(numel(values), 3);
         valid         = ~isnan(index);
@@ -72,10 +121,17 @@ classdef fig
 
         function rgb = batlow()
         %BATLOW The batlow colour map (256 x 3), from the scientific colour maps by Fabio Crameri.
-        %   rgb = note.fig.batlow() returns the 256 colours of batlow, a perceptually uniform colour map that is
-        %   readable with colour-vision deficiencies and in grey scale. Values copied from cmcrameri 1.10 (Python).
-        %   Licence: MIT. Crameri F. Scientific colour maps. Zenodo 2023, doi:10.5281/zenodo.1243862;
-        %   Crameri F, Shephard GE, Heron PJ. The misuse of colour in science communication. Nat Commun 2020;11:5444.
+        %   rgb = note.fig.batlow()
+        %
+        %   A perceptually uniform colour map that is readable with colour-vision deficiencies and in grey scale. Values
+        %   copied from cmcrameri 1.10. Licence: MIT. Crameri F. Scientific colour maps. Zenodo 2023,
+        %   doi:10.5281/zenodo.1243862; Crameri F, Shephard GE, Heron PJ. The misuse of colour in science
+        %   communication. Nat Commun 2020;11:5444.
+        %
+        %   Outputs
+        %     rgb        256 x 3 RGB in [0, 1]
+        %
+        %   See also note.fig.banded_batlow.
 
         rgb = [
             0.005193 0.098238 0.349842
@@ -338,18 +394,30 @@ classdef fig
         end
 
 
-        function colour_strip(ax, colours, edges, orientation)
+        function colour_strip(ax, colours, edges, options)
         %COLOUR_STRIP Draw a colour scale as vector rectangles (one per run of equal colour) instead of an image.
-        %   note.fig.colour_strip(ax, colours, edges, orientation) fills ax with the colour scale colours (n x 3) on the
-        %   bins edges (n + 1 values) along y ('vertical') or x ('horizontal'); the other axis spans 0 to 1.
+        %   note.fig.colour_strip(ax, colours, edges)
+        %   note.fig.colour_strip(ax, colours, edges, 'Orientation', orientation)
+        %
         %   Neighbouring bins of the same colour are merged, so a banded scale needs only a few hundred rectangles.
+        %
+        %   Inputs
+        %     ax            the axes to fill; the axis across the scale spans 0 to 1
+        %     colours       n x 3 RGB of the bins
+        %     edges         (n + 1) x 1 bin edges
+        %
+        %   Options
+        %     'Orientation'  'vertical' (default, scale along y) or 'horizontal' (along x)
+        %
+        %   See also note.fig.banded_batlow, note.fig.pixel_patch.
 
         arguments
             ax (1, 1) matlab.graphics.axis.Axes
             colours (:, 3) double
             edges (:, 1) double
-            orientation (1, :) char {mustBeMember(orientation, {'vertical', 'horizontal'})} = 'vertical'
+            options.Orientation (1, :) char {mustBeMember(options.Orientation, {'vertical', 'horizontal'})} = 'vertical'
         end
+        orientation = options.Orientation;
         % merge neighbouring bins of the same colour into one rectangle
         change = [true; any(diff(colours, 1, 1) ~= 0, 2)];
         first  = find(change);
@@ -370,40 +438,76 @@ classdef fig
             'EdgeColor', 'none');
         end
 
-        function draw_frame(ax, lineWidth, colour)
-        %DRAW_FRAME Draw the top and right edges of an axes box without mirrored ticks (as matplotlib's spines).
-        %   note.fig.draw_frame(ax, lineWidth, colour) needs ax.Box = 'off' and fixed XLim/YLim.
+        function draw_frame(ax, options)
+        %DRAW_FRAME Draw the top and right edges of an axes box without mirrored ticks.
+        %   note.fig.draw_frame(ax)
+        %   note.fig.draw_frame(ax, Name, Value)
+        %
+        %   As matplotlib's spines. Needs ax.Box = 'off' and fixed XLim and YLim.
+        %
+        %   Inputs
+        %     ax          the axes
+        %
+        %   Options
+        %     'LineWidth'  line width in points (default 0.6)
+        %     'Colour'     line colour (default 'k')
 
         arguments
             ax (1, 1) matlab.graphics.axis.Axes
-            lineWidth (1, 1) double = 0.6
-            colour                  = 'k'
+            options.LineWidth (1, 1) double = 0.6
+            options.Colour                  = 'k'
         end
+        lineWidth = options.LineWidth;
+        colour    = options.Colour;
+
         xLimits = ax.XLim;
         yLimits = ax.YLim;
-        plot(ax, xLimits([1 2 2]), yLimits([2 2 1]), '-', 'Color', colour, 'LineWidth', lineWidth, 'Clipping', ...
-            'off', ...
-            'HandleVisibility', 'off');
+        plot(ax, xLimits([1 2 2]), yLimits([2 2 1]), '-', 'Color', colour, 'LineWidth', lineWidth, ...
+            'Clipping', 'off', 'HandleVisibility', 'off');
         end
 
         function rgb = hex_to_rgb(hex)
-        %HEX2RGB Convert '#rrggbb' to an RGB triplet in [0, 1].
+        %HEX_TO_RGB Convert '#rrggbb' to an RGB triplet in [0, 1].
+        %   rgb = note.fig.hex_to_rgb(hex)
+        %
+        %   Inputs
+        %     hex      colour as '#rrggbb'
+        %
+        %   Outputs
+        %     rgb      1 x 3 RGB in [0, 1]
 
+        arguments
+            hex {mustBeTextScalar}
+        end
         rgb = double(sscanf(hex(2:end), '%2x', [1 3])) / 255;
         end
 
         function overlay = manual_legend(ax, anchor, location, entries, options)
         %MANUAL_LEGEND Legend drawn with lines and text on an invisible overlay axes.
-        %   overlay = note.fig.manual_legend(ax, anchor, location, entries) draws a frameless legend over axes ax.
-        %   MATLAB allows one legend per axes; this function allows several and places them as matplotlib does.
-        %     anchor    [x y] in normalised units of ax (corner of the legend box, including the border padding)
-        %     location  'northeast' (anchor is the top right corner) or 'northwest' (top left corner)
-        %     entries   struct array with fields
-        %                 label     legend text (LaTeX)
-        %                 lineSpec  line specification of the handle, e.g. '-' or 'o'
-        %                 props     cell array of name-value pairs for plot, e.g. {'Color', c, 'LineWidth', 1.4}
-        %   Options (in units of the font size, as matplotlib): FontSize (6.3 pt), HandleLength (1.4), HandleTextPad
-        %   (0.8), LabelSpacing (0.25), Pad (0.9 = borderpad + borderaxespad), Interpreter ('latex').
+        %   overlay = note.fig.manual_legend(ax, anchor, location, entries)
+        %   overlay = note.fig.manual_legend(..., Name, Value)
+        %
+        %   Draws a frameless legend over the axes ax. MATLAB allows one legend per axes; this function allows several
+        %   and places them as matplotlib does.
+        %
+        %   Inputs
+        %     ax          the axes the legend belongs to
+        %     anchor      [x y] in normalised units of ax (corner of the legend box, including the border padding)
+        %     location    'northeast' (anchor is the top right corner) or 'northwest' (top left corner)
+        %     entries     struct array: .label (legend text, LaTeX), .lineSpec (line specification of the handle,
+        %                 e.g. '-' or 'o'), .props (cell array of name-value pairs for plot, e.g. {'Color', c})
+        %
+        %   Options (lengths in units of the font size, as matplotlib)
+        %     'FontSize'        pt (default 6.3)
+        %     'HandleLength'    length of the line handle (default 1.4)
+        %     'HandleTextPad'   space between handle and text (default 0.8)
+        %     'LabelSpacing'    space between entries (default 0.25)
+        %     'Pad'             border padding, borderpad + borderaxespad (default 0.9)
+        %     'Interpreter'     text interpreter (default 'latex')
+        %     'TextColour'      RGB of the text (default dark grey)
+        %
+        %   Outputs
+        %     overlay     the invisible axes that holds the legend
 
         arguments
             ax (1, 1) matlab.graphics.axis.Axes
@@ -440,8 +544,8 @@ classdef fig
         labels = gobjects(1, numel(entries));
         for k = 1:numel(entries)
             labels(k) = text(overlay, 0, yCentre(k), entries(k).label, 'Interpreter', options.Interpreter, ...
-                'FontSize', fontSize, 'VerticalAlignment', 'middle', 'HorizontalAlignment', 'left', 'Color', ...
-                options.TextColour);
+                'FontSize', fontSize, 'VerticalAlignment', 'middle', 'HorizontalAlignment', 'left', ...
+                'Color', options.TextColour);
         end
         % horizontal layout: handle, padding, text
         handleLength = options.HandleLength * fontSize * xPerPt;
@@ -469,14 +573,27 @@ classdef fig
         end
         end
 
-        function ticks = nice_ticks(high, maxBins)
+        function ticks = nice_ticks(high, options)
         %NICE_TICKS Tick values 0:step:high with a 1-2-2.5-5 step and at most maxBins intervals (as MaxNLocator).
-        %   ticks = note.fig.nice_ticks(high, maxBins)
+        %   ticks = note.fig.nice_ticks(high)
+        %   ticks = note.fig.nice_ticks(high, 'MaxBins', maxBins)
+        %
+        %   Inputs
+        %     high       upper end of the axis (positive)
+        %
+        %   Options
+        %     'MaxBins'  the largest number of intervals (default 4)
+        %
+        %   Outputs
+        %     ticks      row vector 0:step:high
+        %
+        %   See also note.fig.auto_ticks.
 
         arguments
             high (1, 1) double {mustBePositive}
-            maxBins (1, 1) double {mustBePositive, mustBeInteger} = 4
+            options.MaxBins (1, 1) double {mustBePositive, mustBeInteger} = 4
         end
+        maxBins = options.MaxBins;
         % smallest step of the 1-2-2.5-5 series that covers high in maxBins intervals
         rawStep = high / maxBins;
         decade  = 10 ^ floor(log10(rawStep));
@@ -487,12 +604,27 @@ classdef fig
 
         function patchHandle = pixel_patch(ax, rgb, xEdges, yEdges, options)
         %PIXEL_PATCH Draw an RGB image as vector rectangles, so that a vector PDF holds the exact pixel colours.
-        %   patchHandle = note.fig.pixel_patch(ax, rgb, xEdges, yEdges) draws rgb (ny x nx x 3, values 0-1) with pixel
-        %   (i, j) covering [xEdges(j), xEdges(j + 1)] x [yEdges(i), yEdges(i + 1)]. MATLAB's vector export stores
-        %   images as JPEG (lossy); rectangles keep the colours exactly. Neighbouring pixels of one row with the same
-        %   colour are merged into one rectangle, which keeps the file small where the image has a uniform background.
-        %   Option Overlap (default 0.25, in pixels) extends every rectangle to the right and upwards, so that PDF
-        %   viewers do not show hairline seams between pixels (the next rectangle covers the overlap).
+        %   patchHandle = note.fig.pixel_patch(ax, rgb, xEdges, yEdges)
+        %   patchHandle = note.fig.pixel_patch(..., 'Overlap', overlap)
+        %
+        %   MATLAB's vector export stores images as JPEG (lossy); rectangles keep the colours exactly. Neighbouring
+        %   pixels of one row with the same colour are merged into one rectangle, which keeps the file small where the
+        %   image has a uniform background.
+        %
+        %   Inputs
+        %     ax          the axes
+        %     rgb         ny x nx x 3 image, values 0 to 1
+        %     xEdges      1 x (nx + 1): pixel (i, j) covers [xEdges(j), xEdges(j + 1)] x [yEdges(i), yEdges(i + 1)]
+        %     yEdges      1 x (ny + 1)
+        %
+        %   Options
+        %     'Overlap'   extension of every rectangle to the right and upwards, in pixels (default 0.25), so that PDF
+        %                 viewers show no hairline seams between pixels
+        %
+        %   Outputs
+        %     patchHandle the patch object
+        %
+        %   See also note.fig.colour_strip.
 
         arguments
             ax (1, 1) matlab.graphics.axis.Axes
@@ -502,7 +634,7 @@ classdef fig
             options.Overlap (1, 1) double = 0.25
         end
         [nRows, nColumns, ~] = size(rgb);
-        assert(numel(xEdges) == nColumns + 1 && numel(yEdges) == nRows + 1, 'atr:fig', ...
+        assert(numel(xEdges) == nColumns + 1 && numel(yEdges) == nRows + 1, 'note:fig', ...
             'Edges do not match the image size.');
         dx      = diff(xEdges);
         dy      = diff(yEdges);
@@ -543,13 +675,25 @@ classdef fig
             'FaceColor', 'flat', 'EdgeColor', 'none');
         end
 
-        function files = save_figure(fig, pathNoExtension, dpi)
+        function files = save_figure(fig, pathNoExtension, options)
         %SAVE_FIGURE Save a figure as vector PDF and PNG, keeping the figure size (no cropping).
-        %   files = note.fig.save_figure(fig, pathNoExtension, dpi) writes pathNoExtension.pdf and pathNoExtension.png
-        %   (default 300 dpi).
+        %   files = note.fig.save_figure(fig, pathNoExtension)
+        %   files = note.fig.save_figure(..., 'Resolution', dpi)
+        %
+        %   Inputs
+        %     fig               the figure
+        %     pathNoExtension   output path without extension; its folder is created if needed
+        %
+        %   Options
+        %     'Resolution'      resolution of the PNG [dpi] (default 300)
+        %
+        %   Outputs
+        %     files             the written files, pathNoExtension.pdf and pathNoExtension.png
 
-        if nargin < 3
-            dpi = 300;
+        arguments
+            fig (1, 1) {mustBeA(fig, 'matlab.ui.Figure')}
+            pathNoExtension {mustBeTextScalar}
+            options.Resolution (1, 1) double {mustBePositive} = 300
         end
         % create the output folder if needed
         outputFolder = fileparts(pathNoExtension);
@@ -558,23 +702,30 @@ classdef fig
         end
         files = {[pathNoExtension '.pdf'], [pathNoExtension '.png']};
         exportgraphics(fig, files{1}, 'ContentType', 'vector', 'Padding', 'figure');
-        exportgraphics(fig, files{2}, 'Resolution', dpi, 'Padding', 'figure');
+        exportgraphics(fig, files{2}, 'Resolution', options.Resolution, 'Padding', 'figure');
         end
 
         function [x, y] = simplify_line(x, y, tolerance)
         %SIMPLIFY_LINE Reduce the points of a sampled curve without a visible change (Ramer-Douglas-Peucker).
-        %   [x, y] = note.fig.simplify_line(x, y, tolerance) keeps the points needed so that the polyline deviates from
-        %   the original by less than tolerance, measured in the units of x and y. Scale x and y to the same units first
-        %   (for example points on the page), so that one tolerance applies to both axes. NaN separates segments; each
-        %   segment is simplified on its own and the NaN breaks are kept. Corners (UNI folds, DSR kinks) are kept,
-        %   because a corner is the point farthest from the chord.
+        %   [x, y] = note.fig.simplify_line(x, y, tolerance)
+        %
+        %   Keeps the points needed so that the polyline deviates from the original by less than tolerance. Scale x and
+        %   y to the same units first (for example points on the page), so that one tolerance applies to both axes.
+        %   Corners (UNI folds, DSR kinks) are kept, because a corner is the point farthest from the chord.
+        %
+        %   Inputs
+        %     x, y        column vectors of the curve; NaN separates segments, each simplified on its own
+        %     tolerance   the largest allowed deviation, in the units of x and y
+        %
+        %   Outputs
+        %     x, y        the kept points, with the NaN breaks
 
         arguments
             x (:, 1) double
             y (:, 1) double
             tolerance (1, 1) double {mustBePositive}
         end
-        % isnan(y);|segments between NaN breaks; each is simplified on its own
+        % segments between NaN breaks; each is simplified on its own
         breaks = isnan(x) | isnan(y);
         starts = find(~breaks & [true; breaks(1:end - 1)]);
         stops  = find(~breaks & [breaks(2:end); true]);
@@ -589,9 +740,15 @@ classdef fig
 
         function figureStyle = style()
         %STYLE Shared figure style of both papers (sizes, colours, fonts).
-        %   figureStyle = note.fig.style() returns a struct. All text is typeset by MATLAB's LaTeX interpreter, which
-        %   embeds Computer Modern, the design that Latin Modern (the font of the manuscripts) is based on.
-        %   Widths follow the MRM style guide (Nov 2022): 8.67 cm single, 13.02 cm 1.5 and 17.56 cm double column.
+        %   figureStyle = note.fig.style()
+        %
+        %   All text is typeset by MATLAB's LaTeX interpreter, which embeds Computer Modern, the design that Latin
+        %   Modern (the font of the manuscripts) is based on. Widths follow the MRM style guide (Nov 2022): 8.67 cm
+        %   single, 13.02 cm 1.5 and 17.56 cm double column.
+        %
+        %   Outputs
+        %     figureStyle   struct: .width (cm), .interpreter, .fontSize (pt), line widths, and the colours of UNI,
+        %                   DSR, ATR, the tissues and the text
 
         % page widths and fonts
         figureStyle.width       = struct('single', 8.67, 'onehalf', 13.02, 'double', 17.56);    % cm
