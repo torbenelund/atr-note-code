@@ -137,6 +137,7 @@ classdef data
             subject {mustBeTextScalar}
             protocol (1, 1) struct
         end
+        % BIDS names of the series: <stem>_part-<real|imag>_MP2RAGE.nii.gz with stem ..._acq-<protocol>_inv-<1|2>
         folder    = fullfile(config.data, subject, protocol.ses, 'anat');
         stem      = @(inversion) sprintf('%s_%s_acq-%s_inv-%d', subject, protocol.ses, protocol.name, inversion);
         imageFile = @(inversion, part) fullfile(folder, sprintf('%s_part-%s_MP2RAGE.nii.gz', stem(inversion), part));
@@ -146,7 +147,7 @@ classdef data
             error('note:data', 'Series not found: %s', files.inv1Real);
         end
 
-        % --- acquisition facts from the two sidecars ---
+        % --- acquisition facts from the two sidecars, in the units of the analysis (ms, s, mm) ---
         sidecar1 = jsondecode(fileread(fullfile(folder, [stem(1) '_MP2RAGE.json'])));
         sidecar2 = jsondecode(fileread(fullfile(folder, [stem(2) '_MP2RAGE.json'])));
         facts    = struct('RepetitionTimePreparation_s', sidecar1.RepetitionTimePreparation, ...

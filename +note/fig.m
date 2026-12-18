@@ -82,10 +82,10 @@ classdef fig
         edges       = linspace(0, vMax, round(vMax / options.Fine) + 1)';
         centres     = 0.5 * (edges(1:end - 1) + edges(2:end));
         colourTable = note.fig.batlow();
-        % in [0, 1], as matplotlib's colormap(x)
-        x       = (floor(centres / options.Step) + 0.5) * options.Step / vMax;
-        index   = min(floor(x * size(colourTable, 1)), size(colourTable, 1) - 1) + 1;
-        colours = colourTable(index, :);
+        % position on the colour map in [0, 1] (centre of the bin's hue step), then the row as matplotlib's colormap(x)
+        scalePosition = (floor(centres / options.Step) + 0.5) * options.Step / vMax;
+        index         = min(floor(scalePosition * size(colourTable, 1)), size(colourTable, 1) - 1) + 1;
+        colours       = colourTable(index, :);
         % darken thin stripes at every multiple of Period (iso-value lines)
         dark             = abs(centres - options.Period * round(centres / options.Period)) < options.DarkWidth / 2;
         colours(dark, :) = colours(dark, :) * (1 - options.Darken);
@@ -106,13 +106,13 @@ classdef fig
         %
         %   See also note.fig.banded_batlow.
 
-        % bin of each value (clamped to the scale); NaN stays black
-
         arguments
             values {mustBeNumeric}
             colours (:, 3) {mustBeNumeric}
             edges {mustBeNumeric}
         end
+
+        % bin of each value (clamped to the scale); NaN stays black
         index         = discretize(min(max(values(:), edges(1)), edges(end) - 1e-6), edges);
         rgb           = zeros(numel(values), 3);
         valid         = ~isnan(index);
@@ -133,6 +133,7 @@ classdef fig
         %
         %   See also note.fig.banded_batlow.
 
+        % one row per colour, R G B, from the low (dark blue) to the high end (light pink)
         rgb = [
             0.005193 0.098238 0.349842
             0.009065 0.104487 0.350933
@@ -393,7 +394,6 @@ classdef fig
             ];
         end
 
-
         function colour_strip(ax, colours, edges, options)
         %COLOUR_STRIP Draw a colour scale as vector rectangles (one per run of equal colour) instead of an image.
         %   note.fig.colour_strip(ax, colours, edges)
@@ -418,12 +418,13 @@ classdef fig
             options.Orientation (1, :) char {mustBeMember(options.Orientation, {'vertical', 'horizontal'})} = 'vertical'
         end
         orientation = options.Orientation;
-        % merge neighbouring bins of the same colour into one rectangle
+        % merge neighbouring bins of the same colour into one rectangle: first and last bin of each run
         change = [true; any(diff(colours, 1, 1) ~= 0, 2)];
         first  = find(change);
         last   = [first(2:end) - 1; size(colours, 1)];
         low    = edges(first);
         high   = edges(last + 1);
+        % one column of four corners per rectangle: along the scale and across it
         along  = [low high high low]';
         across = repmat([0 0 1 1]', 1, numel(first));
         % the scale runs along y (vertical) or x (horizontal)
@@ -434,7 +435,8 @@ classdef fig
             xValues = along;
             yValues = across;
         end
-        patch(ax, 'XData', xValues, 'YData', yValues, 'FaceVertexCData', colours(first, :), 'FaceColor', 'flat', ...
+        patch(ax, 'XData', xValues, 'YData', yValues, 'FaceVertexCData', colours(first, :), ...
+            'FaceColor', 'flat', ...
             'EdgeColor', 'none');
         end
 
@@ -460,6 +462,7 @@ classdef fig
         lineWidth = options.LineWidth;
         colour    = options.Colour;
 
+        % one line from the top left over the top right to the bottom right corner
         xLimits = ax.XLim;
         yLimits = ax.YLim;
         plot(ax, xLimits([1 2 2]), yLimits([2 2 1]), '-', 'Color', colour, 'LineWidth', lineWidth, ...
@@ -523,15 +526,15 @@ classdef fig
             options.TextColour                  = [0.133 0.133 0.133]
         end
         % size of the axes in points, to convert font-size units to normalised units
-        units    = ax.Units;
-        ax.Units = 'points';
-        sizePt   = ax.Position(3:4);
-        ax.Units = units;
+        axesUnits = ax.Units;
+        ax.Units  = 'points';
+        sizePt    = ax.Position(3:4);
+        ax.Units  = axesUnits;
         % invisible axes on top of ax that holds the legend
         overlay  = axes(ax.Parent, 'Units', ax.Units, 'Position', ax.Position, 'Visible', 'off', 'XLim', [0 1], ...
             'YLim', [0 1], 'HitTest', 'off', 'PickableParts', 'none');
         hold(overlay, 'on');
-        % row height and spacing in font-size units, as matplotlib
+        % row height and spacing in font-size units, as matplotlib; yCentre: the centre of each row
         fontSize  = options.FontSize;
         xPerPt    = 1 / sizePt(1);
         yPerPt    = 1 / sizePt(2);
@@ -541,34 +544,41 @@ classdef fig
         yCentre   = top - rowHeight / 2 - (0:numel(entries) - 1) * rowStep;
 
         % draw the texts first: their width sets the position of a right-anchored legend
-        labels = gobjects(1, numel(entries));
-        for k = 1:numel(entries)
-            labels(k) = text(overlay, 0, yCentre(k), entries(k).label, 'Interpreter', options.Interpreter, ...
-                'FontSize', fontSize, 'VerticalAlignment', 'middle', 'HorizontalAlignment', 'left', ...
+        labelHandles = gobjects(1, numel(entries));
+        for iEntry = 1:numel(entries)
+            labelHandles(iEntry) = text(overlay, 0, yCentre(iEntry), entries(iEntry).label, ...
+                'Interpreter', options.Interpreter, ...
+                'FontSize', fontSize, ...
+                'VerticalAlignment', 'middle', ...
+                'HorizontalAlignment', 'left', ...
                 'Color', options.TextColour);
         end
         % horizontal layout: handle, padding, text
         handleLength = options.HandleLength * fontSize * xPerPt;
         textPad      = options.HandleTextPad * fontSize * xPerPt;
         if strcmp(location, 'northeast')
-            widths = arrayfun(@(handle) handle.Extent(3), labels);
+            widths = arrayfun(@(handle) handle.Extent(3), labelHandles);   % the widest text sets the left edge
             xText  = anchor(1) - options.Pad * fontSize * xPerPt - max(widths);
         else
             xText = anchor(1) + options.Pad * fontSize * xPerPt + handleLength + textPad;
         end
-        xHandle = xText - textPad - [handleLength 0];
+        xHandle = xText - textPad - [handleLength 0];                       % start and end of the handle line
         % place each text and draw its handle (line, marker, or line with a marker)
-        for k = 1:numel(entries)
-            labels(k).Position(1) = xText;
-            spec   = entries(k).lineSpec;
-            marker = spec(ismember(spec, 'osdv^'));
+        for iEntry = 1:numel(entries)
+            labelHandles(iEntry).Position(1) = xText;
+            spec   = entries(iEntry).lineSpec;
+            marker = spec(ismember(spec, 'osdv^'));                       % the marker symbol of the spec, if any
             if isempty(marker)
-                plot(overlay, xHandle, yCentre(k) * [1 1], spec, entries(k).props{:});
+                % line only
+                plot(overlay, xHandle, yCentre(iEntry) * [1 1], spec, entries(iEntry).props{:});
             elseif strcmp(spec, marker)
-                plot(overlay, mean(xHandle), yCentre(k), spec, entries(k).props{:});
-            else                                            % line with one marker in the middle (as matplotlib)
-                plot(overlay, xHandle, yCentre(k) * [1 1], erase(spec, marker), entries(k).props{:}, 'Marker', 'none');
-                plot(overlay, mean(xHandle), yCentre(k), marker, entries(k).props{:});
+                % marker only, in the middle of the handle
+                plot(overlay, mean(xHandle), yCentre(iEntry), spec, entries(iEntry).props{:});
+            else
+                % line with one marker in the middle (as matplotlib)
+                plot(overlay, xHandle, yCentre(iEntry) * [1 1], erase(spec, marker), entries(iEntry).props{:}, ...
+                    'Marker', 'none');
+                plot(overlay, mean(xHandle), yCentre(iEntry), marker, entries(iEntry).props{:});
             end
         end
         end
@@ -648,10 +658,10 @@ classdef fig
         % end of each run: the last column before the next run start in the same row
         runLength = zeros(size(runStart));
         startMask = ~same;
-        for i = unique(iRow)'
-            columns = find(startMask(i, :));
-            lens    = diff([columns, nColumns + 1]);
-            runLength(iRow == i) = lens(:);
+        for iRowValue = unique(iRow)'
+            startColumns                 = find(startMask(iRowValue, :));
+            rowRunLengths                = diff([startColumns, nColumns + 1]);
+            runLength(iRow == iRowValue) = rowRunLengths(:);
         end
         jEnd = jStart + runLength - 1;
         % draw row by row, left to right, so that each rectangle covers the overlap of the ones before it
@@ -660,6 +670,7 @@ classdef fig
         iRow        = iRow(order);
         jStart      = jStart(order);
         jEnd        = jEnd(order);
+        % rectangle corners, extended by Overlap to the right and upwards
         x0          = xEdges(jStart)';
         x1          = xEdges(jEnd + 1)' + options.Overlap * dx(jEnd)';
         y0          = yEdges(iRow)';
@@ -668,6 +679,7 @@ classdef fig
         x1          = x1(:);
         y0          = y0(:);
         y1          = y1(:);
+        % four vertices per rectangle, stacked corner by corner; face k uses vertices k, k + n, k + 2n, k + 3n
         nRectangles = numel(x0);
         vertices    = [x0 y0; x1 y0; x1 y1; x0 y1];
         faces       = (1:nRectangles)' + [0 nRectangles 2 * nRectangles 3 * nRectangles];
@@ -789,7 +801,7 @@ while ~isempty(stack)
     if iLast - iFirst < 2
         continue
     end
-    % distance of the inner points from the chord a-b
+    % distance of the inner points from the chord between the first and the last point
     inner         = (iFirst + 1:iLast - 1)';
     dx            = x(iLast) - x(iFirst);
     dy            = y(iLast) - y(iFirst);

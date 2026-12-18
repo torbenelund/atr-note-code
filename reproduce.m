@@ -46,12 +46,14 @@ steps = {@note.numbers.constants, @note.numbers.tissue_r1_ranges, @note.numbers.
 if options.Figures
     steps = [steps, {@fig1_principle, @fig2_transfer_curves, @fig3_histograms, @fig4_lookup_failures}];
 end
+% run each step with its timing; every step writes its own outputs to the work folder
 for iStep = 1:numel(steps)
     startTime = tic;
     steps{iStep}(config);
     fprintf('%-34s %6.1f s\n', func2str(steps{iStep}), toc(startTime));
     close all
 end
+% all keys in one file, tex/atr_keys.tex
 keyFile = note.tex.collect_keys(config);
 
 % --- every reproduced key against the published value ---

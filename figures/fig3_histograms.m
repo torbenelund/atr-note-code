@@ -39,20 +39,26 @@ role = options.Role;
 % subjects of the three versions (main figure, SI 1, SI 2) from config/fig3_params.json; 'all' draws all
 figureParameters = jsondecode(fileread(fullfile(config.repoRoot, 'config', 'fig3_params.json'))).figures;
 if strcmp(role, 'all')
-    for k = 1:numel(figureParameters)
-        fig3_histograms(config, 'Role', figureParameters(k).role);
+    for iFigure = 1:numel(figureParameters)
+        fig3_histograms(config, 'Role', figureParameters(iFigure).role);
     end
     return
 end
 % --- settings: columns (sessions, NLM), rows (look-ups), histogram bins, tissue ranges ---
 subject = figureParameters(strcmp({figureParameters.role}, role)).subject;
 style   = note.fig.style();
-columns = struct('title', {'0.9 mm', '0.6 mm', '0.6 mm, NLM matched to 0.9 mm'}, ...
-    'ses', {'ses-1', 'ses-2', 'ses-2'}, 'names', {{'A900', 'B900', 'C900'}, {'A600', 'B600', 'C600'}, ...
-    {'A600', 'B600', 'C600'}}, 'nlm', {false, false, true});
-rows = struct('desc', {'UNI1D', 'UNIw2D', 'DSRw2D', 'ATR1D', 'ATR1DEtaR1'}, ...
+% columns: title, session, protocols, and whether the NLM-filtered maps are shown
+columns = struct( ...
+    'title', {'0.9 mm', '0.6 mm', '0.6 mm, NLM matched to 0.9 mm'}, ...
+    'ses',   {'ses-1', 'ses-2', 'ses-2'}, ...
+    'names', {{'A900', 'B900', 'C900'}, {'A600', 'B600', 'C600'}, {'A600', 'B600', 'C600'}}, ...
+    'nlm',   {false, false, true});
+% rows: the look-up (desc of the R1 map), its label, and which predicted turning points are ringed (the UNI look-ups
+% fail at UNI folds, the DSR look-up at DSR kinks; ATR 1D shows both, the corrected ATR none)
+rows = struct( ...
+    'desc',  {'UNI1D', 'UNIw2D', 'DSRw2D', 'ATR1D', 'ATR1DEtaR1'}, ...
     'label', {'\textbf{UNI 1D-LUT}', '\textbf{UNI-weighted 2D-LUT}', '\textbf{DSR-weighted 2D-LUT}', ...
-    '\textbf{ATR 1D-LUT}', '\textbf{ATR}\ +\ $B_1^+$\ +\ $\eta(R_1)$'}, ...
+        '\textbf{ATR 1D-LUT}', '\textbf{ATR}\ +\ $B_1^+$\ +\ $\eta(R_1)$'}, ...
     'marks', {{'UNI'}, {'UNI'}, {'DSR'}, {'UNI', 'DSR'}, {}});
 markColour   = struct('UNI', style.uni, 'DSR', style.dsr);
 xLimits      = [0.03 1.6];
@@ -106,8 +112,8 @@ for iColumn = 1:nColumns
         colour   = note.fig.hex_to_rgb(protocol.colour);
         % tissue probabilities and the brain mask of this series
         tissue = cell(1, 3);
-        for n = 1:3
-            tissue{n} = note.data.read(note.data.tissue_file(config, subject, protocol, n));
+        for iTissue = 1:3
+            tissue{iTissue} = note.data.read(note.data.tissue_file(config, subject, protocol, iTissue));
         end
         brain       = (tissue{1} + tissue{2} + tissue{3}) > analysisParameters.brainThreshold;
         % fold (UNI) and kink (DSR) positions of the protocol's look-up
@@ -125,10 +131,10 @@ for iColumn = 1:nColumns
             smoothed   = conv(density, ones(1, 3) / 3, 'same');      % ring on the lightly smoothed curve
             % rings at the predicted folds/kinks that matter for this look-up
             for mark = rows(iRow).marks
-                x = turning.(mark{1});
-                x = x(x > xLimits(1) & x < xLimits(2));
-                for k = 1:numel(x)
-                    plot(axPanel, x(k), interp1(centres, smoothed, x(k)), 'o', 'MarkerSize', 3.8, ...
+                markR1 = turning.(mark{1});
+                markR1 = markR1(markR1 > xLimits(1) & markR1 < xLimits(2));
+                for iMark = 1:numel(markR1)
+                    plot(axPanel, markR1(iMark), interp1(centres, smoothed, markR1(iMark)), 'o', 'MarkerSize', 3.8, ...
                         'MarkerFaceColor', 'w', 'MarkerEdgeColor', markColour.(mark{1}), 'LineWidth', 1.1);
                 end
             end
@@ -156,8 +162,11 @@ for iColumn = 1:nColumns
     title(ax(1, iColumn), ['\textbf{' column.title '}'], 'FontSize', style.fontSize.title, ...
         'Interpreter', style.interpreter, 'Color', ink, 'FontWeight', 'normal');
     if ~column.nlm
-        entries = arrayfun(@(protocol) struct('label', sprintf('%s$_{%s}$', protocol.name(1), protocol.name(2:end)), ...
-            'lineSpec', '-', 'props', {{'Color', note.fig.hex_to_rgb(protocol.colour), 'LineWidth', 1.4}}), protocols);
+        % one entry per protocol: a line in its colour, labelled e.g. A$_{900}$
+        entries = arrayfun(@(protocol) struct( ...
+            'label', sprintf('%s$_{%s}$', protocol.name(1), protocol.name(2:end)), ...
+            'lineSpec', '-', ...
+            'props', {{'Color', note.fig.hex_to_rgb(protocol.colour), 'LineWidth', 1.4}}), protocols);
         note.fig.manual_legend(ax(1, iColumn), [1.0 0.84], 'northeast', entries, 'HandleLength', 1.4);
     end
 end
@@ -171,7 +180,7 @@ for iRow = 1:nRows
     for iColumn = 1:nColumns
         axPanel = ax(iRow, iColumn);
         if iRow == nRows
-            axPanel.Color = note.fig.hex_to_rgb('#f5f5f2');
+            axPanel.Color = note.fig.hex_to_rgb('#f5f5f2');      % light background marks the corrected row
         end
         % tissue ranges as shaded bands (names in the top row)
         for iTissue = 1:3
@@ -193,7 +202,7 @@ for iRow = 1:nRows
             'XTick', [0.5 1.0 1.5]);
         note.fig.draw_frame(axPanel, 'LineWidth', style.axesLineWidth, 'Colour', ink);
         if iColumn == 1
-            axPanel.YTickLabel = arrayfun(@(v) sprintf('$%g$', v), yTicks, 'UniformOutput', false);
+            axPanel.YTickLabel = arrayfun(@(tick) sprintf('$%g$', tick), yTicks, 'UniformOutput', false);
         else
             axPanel.YTickLabel = {};
         end
@@ -204,12 +213,13 @@ for iRow = 1:nRows
         else
             axPanel.XTickLabel = {'$0.5$', '$1.0$', '$1.5$'};
             minorLength        = 1.4 / (axHeight * figHeight / 2.54 * 72) * diff(yLimits);
-            for x = setdiff(round(0.1:0.1:1.5, 1), [0.5 1.0 1.5])
-                plot(axPanel, [x x], yLimits(1) - [0 minorLength], '-', 'Color', ink, 'LineWidth', 0.4, ...
+            for xTick = setdiff(round(0.1:0.1:1.5, 1), [0.5 1.0 1.5])
+                plot(axPanel, [xTick xTick], yLimits(1) - [0 minorLength], '-', 'Color', ink, 'LineWidth', 0.4, ...
                     'Clipping', 'off');
             end
             xlabel(axPanel, '$R_1$ [s$^{-1}$]', 'FontSize', style.fontSize.base, 'Interpreter', style.interpreter, ...
                 'Color', ink);
+            % box with the SD over the protocols of the GM and WM medians (corrected ATR)
             text(axPanel, 0.98, 0.97, {'SD of medians [s$^{-1}$]', sprintf('GM %.4f \\ \\ WM %.4f', ...
                 sdMedians(iColumn, :))}, ...
                 'Units', 'normalized', 'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', 'FontSize', 6, ...
@@ -221,8 +231,7 @@ for iRow = 1:nRows
         'Color', ink);
 end
 
-% fold/kink legend in the top middle panel
-% --- legend of the fold/kink rings, then the outputs (medians JSON, subject key, figure) ---
+% --- legend of the fold/kink rings in the top middle panel, then the outputs (medians JSON, subject key, figure) ---
 entries = struct('label', {'predicted UNI fold', 'predicted DSR kink'}, 'lineSpec', {'o', 'o'}, ...
     'props', {{'MarkerSize', 3.8, 'MarkerFaceColor', 'w', 'MarkerEdgeColor', style.uni, 'LineWidth', 1.1}, ...
     {'MarkerSize', 3.8, 'MarkerFaceColor', 'w', 'MarkerEdgeColor', style.dsr, 'LineWidth', 1.1}});
@@ -238,6 +247,8 @@ note.tex.write_keys(fullfile(config.work, 'tex', sprintf('keys_fig3_%s.tex', rol
 note.fig.save_figure(fig, fullfile(config.work, 'figures', sprintf('fig3_r1_histograms_%s', role)));
 close(fig);
 end
+
+% --- local functions ---
 
 function file = map_file(config, subject, protocol, row, nlm)
 % R1 map of one look-up row; nlm true: the NLM-filtered map of the toolbox.

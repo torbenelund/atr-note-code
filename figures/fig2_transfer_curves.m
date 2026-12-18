@@ -39,7 +39,10 @@ eta           = note.config.analysis(config).eta;
 R1            = (0.02:0.0005:2.0)';
 xMax          = 2.0;
 yLimits       = [-0.55 0.62];
-rows          = {options.Protocols900, 'ses-1', '0.9 mm'; options.Protocols600, 'ses-2', '0.6 mm'};
+% one row of the figure per session: {protocol names, session, resolution in the titles}
+rows          = {
+    options.Protocols900, 'ses-1', '0.9 mm'
+    options.Protocols600, 'ses-2', '0.6 mm'};
 contrastNames = {'UNI', 'DSR', 'ATR'};
 titleColours  = {style.uni, style.dsr, style.atrLine};
 tissueRanges  = note.data.tissue_ranges(config);
@@ -55,7 +58,7 @@ axLeft     = 0.065 + (0:2) * axWidth * 1.22;
 axBottom   = [0.955 - axHeight, 0.16];
 ptPerUnitY = axHeight * figHeight / 2.54 * 72 / diff(yLimits);   % points per y data unit
 ptPerUnitX = axWidth * figWidth / 2.54 * 72 / xMax;            % points per x data unit
-simplify   = @(y) simplified(R1, y, ptPerUnitX, ptPerUnitY);    % 0.05 pt tolerance, keeps the PDF small
+simplify   = @(curve) simplified(R1, curve, ptPerUnitX, ptPerUnitY);   % 0.05 pt tolerance, keeps the PDF small
 
 % one row per session: UNI, DSR and ATR against R1 for its three protocols
 fig      = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', 'Position', [2 2 figWidth figHeight]);
@@ -100,22 +103,26 @@ for iRow = 1:2
             [uni, dsr, atrValue] = atr.model.contrasts(signals(:, 1), signals(:, 2));
             curves               = {uni, dsr, atrValue};
             for iColumn = 1:3
-                y = curves{iColumn};
+                contrastCurve = curves{iColumn};
                 if iColumn == 3
-                    % break the line at the wrap
-                    y([false; abs(diff(y)) > 0.5]) = NaN;          % ATR wrap
+                    % break the line at the ATR wrap (jump of 1 between neighbours)
+                    contrastCurve([false; abs(diff(contrastCurve)) > 0.5]) = NaN;
                 end
                 if B1 == 1.0
-                    [xSimplified, ySimplified] = simplify(y);
+                    % B1+ = 1: solid line with the folds (UNI) or kinks (DSR) as open circles
+                    [xSimplified, ySimplified] = simplify(contrastCurve);
                     plot(ax(iColumn), xSimplified, ySimplified, '-', 'Color', colour, 'LineWidth', 1.1);
                     if iColumn < 3
-                        k = note.util.turning_points(curves{iColumn});
-                        plot(ax(iColumn), R1(k), curves{iColumn}(k), 'o', 'MarkerSize', 3.6, 'MarkerFaceColor', 'w', ...
-                            'MarkerEdgeColor', colour, 'LineWidth', 1.0);
-                        turnPoints{iColumn} = [turnPoints{iColumn}; R1(k), repmat(iProtocol, numel(k), 1)];
+                        iTurning = note.util.turning_points(curves{iColumn});
+                        plot(ax(iColumn), R1(iTurning), curves{iColumn}(iTurning), 'o', 'MarkerSize', 3.6, ...
+                            'MarkerFaceColor', 'w', ...
+                            'MarkerEdgeColor', colour, ...
+                            'LineWidth', 1.0);
+                        turnPoints{iColumn} = [turnPoints{iColumn}; R1(iTurning), ...
+                            repmat(iProtocol, numel(iTurning), 1)];
                     end
                 else
-                    [xSimplified, ySimplified] = simplify(y);
+                    [xSimplified, ySimplified] = simplify(contrastCurve);
                     plot(ax(iColumn), xSimplified, ySimplified, ':', 'Color', colour, 'LineWidth', 0.6);
                 end
             end
@@ -134,7 +141,7 @@ for iRow = 1:2
         set(axPanel, 'XLim', [0 xMax], 'YLim', yLimits, 'YTick', -0.5:0.25:0.5, 'Box', 'off', 'Layer', 'top', ...
             'LineWidth', style.axesLineWidth, 'TickDir', 'out', 'TickLength', [0.012 0.012], ...
             'FontSize', style.fontSize.tick, 'TickLabelInterpreter', style.interpreter, 'XColor', 'k', 'YColor', 'k');
-        axPanel.YTickLabel = arrayfun(@(v) sprintf('$%.2f$', v), -0.5:0.25:0.5, 'UniformOutput', false);
+        axPanel.YTickLabel = arrayfun(@(tick) sprintf('$%.2f$', tick), -0.5:0.25:0.5, 'UniformOutput', false);
         % top and right spines without mirrored ticks (as matplotlib)
         note.fig.draw_frame(axPanel, 'LineWidth', style.axesLineWidth);
         title(axPanel, sprintf('%s, %s', contrastNames{iColumn}, rows{iRow, 3}), 'FontSize', 8, ...
@@ -147,14 +154,14 @@ for iRow = 1:2
                 'VerticalAlignment', 'top');
         else
             axPanel.XTick      = 0:0.5:xMax;
-            axPanel.XTickLabel = arrayfun(@(v) sprintf('$%.1f$', v), 0:0.5:xMax, 'UniformOutput', false);
+            axPanel.XTickLabel = arrayfun(@(tick) sprintf('$%.1f$', tick), 0:0.5:xMax, 'UniformOutput', false);
             xlabel(axPanel, '$R_1$ [s$^{-1}$]', 'FontSize', style.fontSize.base, 'Interpreter', style.interpreter);
         end
     end
     ylabel(ax(1), 'contrast value', 'FontSize', style.fontSize.base, 'Interpreter', style.interpreter);
 
-    % legend below the row (under the x labels)
-    % legend entries: one line per protocol, the dotted B1+ curves and the fold/kink marker
+    % legend below the row (under the x labels); the entries are invisible NaN lines in ax(3): one line per
+    % protocol, the dotted B1+ curves and the fold/kink marker
     nProtocols  = numel(protocols);
     lineHandles = gobjects(1, nProtocols + 2);
     for iProtocol = 1:nProtocols
@@ -164,13 +171,15 @@ for iRow = 1:2
     lineHandles(nProtocols + 1) = plot(ax(3), NaN, NaN, ':', 'Color', [0.4 0.4 0.4], 'LineWidth', 0.7);
     lineHandles(nProtocols + 2) = plot(ax(3), NaN, NaN, 'o', 'MarkerSize', 3.6, 'MarkerFaceColor', 'w', ...
         'MarkerEdgeColor', [0.3 0.3 0.3], 'LineWidth', 1.0);
-    labels = [cellfun(@(n) sprintf('%s$_{%s}$', n(1), n(2:end)), protocolNames, 'UniformOutput', false), ...
-        {'$B_1^+$ = 0.9, 1.1', 'UNI fold / DSR kink'}];
+    % protocol names with a subscript resolution, e.g. A$_{900}$
+    labels = [cellfun(@(protocolName) sprintf('%s$_{%s}$', protocolName(1), protocolName(2:end)), protocolNames, ...
+        'UniformOutput', false), {'$B_1^+$ = 0.9, 1.1', 'UNI fold / DSR kink'}];
     legendHandle = legend(ax(3), lineHandles, labels, 'Orientation', 'horizontal', 'Box', 'off', ...
         'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, 'AutoUpdate', 'off');
     legendHandle.ItemTokenSize = [18 10];
     legendHandle.Units         = 'normalized';
-    legendTop             = axBottom(iRow) - 0.104;
+    % centred, its top 0.104 below the axes
+    legendTop                  = axBottom(iRow) - 0.104;
     legendHandle.Position(1:2) = [0.5 - legendHandle.Position(3) / 2, legendTop - legendHandle.Position(4)];
 end
 
@@ -188,24 +197,26 @@ note.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name));
 close(fig);
 end
 
+% --- local functions ---
+
 function draw_turning_ticks(ax, turnPoints, protocols, yLimits, ptPerUnitY, style)
 % Ticks at the folds/kinks in the protocol colour, with rotated value labels pushed apart.
 % no regular ticks; ticks in the protocol colour at the sorted positions
 ax.XTick   = [];
 [~, order] = sort(turnPoints(:, 1));
 turnPoints = turnPoints(order, :);
-tickLength = 3.5 / ptPerUnitY;
-for k = 1:size(turnPoints, 1)
-    colour = note.fig.hex_to_rgb(protocols(turnPoints(k, 2)).colour);
-    plot(ax, turnPoints(k, 1) * [1 1], yLimits(1) - [0 tickLength], '-', 'Color', colour, 'LineWidth', 0.8, ...
+tickLength = 3.5 / ptPerUnitY;                                 % 3.5 pt in y data units
+for iPoint = 1:size(turnPoints, 1)
+    colour = note.fig.hex_to_rgb(protocols(turnPoints(iPoint, 2)).colour);
+    plot(ax, turnPoints(iPoint, 1) * [1 1], yLimits(1) - [0 tickLength], '-', 'Color', colour, 'LineWidth', 0.8, ...
         'Clipping', 'off');
 end
 % value labels below the ticks, pushed apart where they would overlap
 labelX = spread_labels(turnPoints(:, 1), 0.085);
 labelY = yLimits(1) - 0.04 * diff(yLimits) * 1.0 - tickLength * 0.2;
-for k = 1:size(turnPoints, 1)
-    colour = note.fig.hex_to_rgb(protocols(turnPoints(k, 2)).colour);
-    text(ax, labelX(k), labelY, sprintf('$%.2f$', turnPoints(k, 1)), 'Rotation', 90, ...
+for iPoint = 1:size(turnPoints, 1)
+    colour = note.fig.hex_to_rgb(protocols(turnPoints(iPoint, 2)).colour);
+    text(ax, labelX(iPoint), labelY, sprintf('$%.2f$', turnPoints(iPoint, 1)), 'Rotation', 90, ...
         'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle', 'FontSize', 6.2, 'Color', colour, ...
         'Interpreter', style.interpreter, 'Clipping', 'off');
 end
@@ -217,12 +228,13 @@ position = x(:);
 % push neighbouring labels apart until none is closer than minSeparation
 for iteration = 1:50
     moved = false;
-    for k = 1:numel(position) - 1
-        if position(k + 1) - position(k) < minSeparation
-            centre      = 0.5 * (position(k) + position(k + 1));
-            position(k) = centre - minSeparation / 2;
-            position(k + 1) = centre + minSeparation / 2;
-            moved = true;
+    for iLabel = 1:numel(position) - 1
+        if position(iLabel + 1) - position(iLabel) < minSeparation
+            % too close: move both symmetrically about their centre
+            centre               = 0.5 * (position(iLabel) + position(iLabel + 1));
+            position(iLabel)     = centre - minSeparation / 2;
+            position(iLabel + 1) = centre + minSeparation / 2;
+            moved                = true;
         end
     end
     if ~moved

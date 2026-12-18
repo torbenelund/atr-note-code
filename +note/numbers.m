@@ -103,7 +103,8 @@ classdef numbers
         end
 
         % --- keys: the bounding percentiles as ordinals; the JSON is read by the later steps ---
-        keys = {'range/lowerpct', note.tex.ordinal(parameters.tissueRange.lower); ...
+        keys = {
+            'range/lowerpct', note.tex.ordinal(parameters.tissueRange.lower)
             'range/upperpct', note.tex.ordinal(parameters.tissueRange.upper)};
         writelines(jsonencode(ranges, 'PrettyPrint', true), fullfile(config.work, 'results', 'tissue_r1_ranges.json'));
         note.tex.write_keys(fullfile(config.work, 'tex', 'keys_tissue_r1_ranges.tex'), keys, 'tissue_r1_ranges');
@@ -161,7 +162,7 @@ classdef numbers
                     'atrWraps', wraps, 'b1Sensitivity', sensitivity); %#ok<AGROW>
                 positions = [positions; inRange(folds)'; inRange(kinks)']; %#ok<AGROW>
 
-                % Table 1 row
+                % Table 1 row: protocol, TR, TI1/TI2, FA1/FA2, ES, partial Fourier, folds, kinks, wraps
                 rows{end + 1} = sprintf('\\prot{%s}{%s} & %g & %g/%g & %g/%g & %g & %s & %s & %s & %s', ...
                     name{1}(1), name{1}(2:end), protocol.TR_s, protocol.TI_ms, protocol.FA_deg, protocol.ES_ms, ...
                     partial_fourier_fraction(protocol.pf_slice), list_or_dash(folds), list_or_dash(kinks), ...
@@ -177,7 +178,7 @@ classdef numbers
             end
         end
 
-        % --- folds and kinks in and between the tissue ranges ---
+        % --- folds and kinks in and between the tissue ranges (ranges.<tissue> = [p10 p90]) ---
         counts = struct('inCSF', sum(positions >= ranges.CSF(1) & positions <= ranges.CSF(2)), ...
             'inGM', sum(positions >= ranges.GM(1) & positions <= ranges.GM(2)), ...
             'inWM', sum(positions >= ranges.WM(1) & positions <= ranges.WM(2)), ...
@@ -190,16 +191,22 @@ classdef numbers
         sensitivityB600 = result(strcmp({result.name}, 'B600')).b1Sensitivity;
         others          = result(~strcmp({result.name}, 'B600'));
         othersMax       = max(arrayfun(@(entry) max(abs([entry.b1Sensitivity.GM, entry.b1Sensitivity.WM])), others));
-        keys            = [keys; {'wrap/max', note.tex.num(max(allWraps), 2); ...
-            'b1sens/B600/GM', sprintf('%.0f', max(abs(sensitivityB600.GM))); ...
-            'b1sens/B600/WM', sprintf('%.0f', max(abs(sensitivityB600.WM))); ...
-            'b1sens/others/max', sprintf('%.0f', othersMax); 'folds/countword', note.tex.word(numel(positions)); ...
-            'folds/inCSFword', note.tex.word(counts.inCSF); 'folds/inWMword', note.tex.word(counts.inWM); ...
-            'folds/CSFGMword', note.tex.word(counts.CSFGM); 'folds/GMWMword', note.tex.word(counts.GMWM)}];
+        % one row per key: {key, value as text}
+        keys = [keys; {
+            'wrap/max',          note.tex.num(max(allWraps), 2)
+            'b1sens/B600/GM',    sprintf('%.0f', max(abs(sensitivityB600.GM)))
+            'b1sens/B600/WM',    sprintf('%.0f', max(abs(sensitivityB600.WM)))
+            'b1sens/others/max', sprintf('%.0f', othersMax)
+            'folds/countword',   note.tex.word(numel(positions))
+            'folds/inCSFword',   note.tex.word(counts.inCSF)
+            'folds/inWMword',    note.tex.word(counts.inWM)
+            'folds/CSFGMword',   note.tex.word(counts.CSFGM)
+            'folds/GMWMword',    note.tex.word(counts.GMWM)}];
 
         % --- keys: the bounds of the tissue R1 ranges ---
         for tissue = {'CSF', 'GM', 'WM'}
-            keys = [keys; {sprintf('range/%s/p10', tissue{1}), note.tex.num(ranges.(tissue{1})(1), 2); ...
+            keys = [keys; {
+                sprintf('range/%s/p10', tissue{1}), note.tex.num(ranges.(tissue{1})(1), 2)
                 sprintf('range/%s/p90', tissue{1}), note.tex.num(ranges.(tissue{1})(2), 2)}]; %#ok<AGROW>
         end
 
@@ -207,9 +214,10 @@ classdef numbers
         for session = {'ses-1', 'ses-2'}
             sessionProtocols = note.config.protocols(config, 'Session', session{1});
             firstProtocol    = sessionProtocols(1);
-            keys = [keys; {sprintf('prot/%s/matrix', session{1}), sprintf('%d\\times%d\\times%d', ...
-                firstProtocol.matrix); sprintf('prot/%s/partitions', session{1}), sprintf('%d', ...
-                round(firstProtocol.matrix(3) * firstProtocol.pf_slice)); ...
+            keys = [keys; {
+                sprintf('prot/%s/matrix', session{1}),       sprintf('%d\\times%d\\times%d', firstProtocol.matrix)
+                sprintf('prot/%s/partitions', session{1}),   sprintf('%d', ...
+                    round(firstProtocol.matrix(3) * firstProtocol.pf_slice))
                 sprintf('prot/%s/beforeCentre', session{1}), sprintf('%d', round(firstProtocol.nPart(1)))}]; %#ok<AGROW>
         end
 
@@ -269,6 +277,7 @@ classdef numbers
                     % brain voxels with R1 within +-halfWidth of the position, and their composition
                     near  = brain & abs(R1 - position) <= boundary.halfWidth;
                     nNear = nnz(near);
+                    % shares [%]: mixed GM-CSF, mainly GM, mainly CSF, WM
                     result(end + 1) = struct('protocol', entry.name, 'subject', subject{1}, ...
                         'position', position, 'n', nNear, ...
                         'mixed', 100 * nnz(near & tissueProbability{1} > boundary.mixThreshold ...
@@ -282,8 +291,10 @@ classdef numbers
 
         % --- keys: the number of positions and the range of the mixed share; JSON with all numbers ---
         mixed = [result.mixed];
-        keys  = {'boundary/countword', note.tex.word(numel(unique([result.position]))); ...
-            'boundary/mixed/min', sprintf('%.0f', min(mixed)); 'boundary/mixed/max', sprintf('%.0f', max(mixed))};
+        keys  = {
+            'boundary/countword', note.tex.word(numel(unique([result.position])))
+            'boundary/mixed/min', sprintf('%.0f', min(mixed))
+            'boundary/mixed/max', sprintf('%.0f', max(mixed))};
         note.tex.write_keys(fullfile(config.work, 'tex', 'keys_boundary_voxels.tex'), keys, 'boundary_voxels');
         writelines(jsonencode(result, 'PrettyPrint', true), fullfile(config.work, 'results', 'boundary_voxels.json'));
         end
@@ -314,7 +325,9 @@ classdef numbers
         parameters        = note.config.analysis(config);
         study             = note.config.study(config);
         nullingParameters = parameters.nulling;
+        % the four look-ups compared (desc of the atr-toolbox derivatives): UNI 1D, UNI and DSR weighted 2D, ATR 1D
         lookups           = {'UNI1D', 'UNIw2D', 'DSRw2D', 'ATR1D'};
+        % the maps whose tissue medians go into Table S2: UNI1D, ATR1D (ATR), ATR1DEtaR1 (ATRcorr)
         medianKinds       = {'UNI1D', 'ATR', 'ATRcorr'};
         edges             = nullingParameters.histRange(1):nullingParameters.binWidth:nullingParameters.histRange(2);
         centres           = 0.5 * (edges(1:end - 1) + edges(2:end));
@@ -352,7 +365,8 @@ classdef numbers
                             'WM', double(median(maps.(kind{1})(tissue{2} > parameters.tissueThreshold))));
                     end
 
-                    % UNI folds (type 1) and DSR kinks (type 2) of the series' look-up table
+                    % UNI folds (type 1) and DSR kinks (type 2) of the series' look-up table (the same in every
+                    % subject, so taken from the first); positions = [R1 type]
                     if isempty(positions)
                         lookupTable = note.data.lookup_table(config, subject{1}, protocol);
                         folds       = note.util.turning_points(lookupTable.UNI(:));
@@ -368,6 +382,7 @@ classdef numbers
                     if ~(position > parameters.foldRange(1) && position < parameters.foldRange(2))
                         continue
                     end
+                    % ratio of the mean counts within window of the position and in the neighbourhood around it
                     distance = abs(centres - position);
                     row      = struct('protocol', name{1}, 'type', typeNames{positions(iPosition, 2)}, 'R1', position);
                     for iLookup = 1:numel(lookups)
@@ -381,7 +396,8 @@ classdef numbers
             end
         end
 
-        % --- Table S1: one row per position, a rule between the sessions ---
+        % --- Table S1: one row per position, a rule between the sessions; columns: protocol, position, the ratio of
+        %     each look-up ---
         rowsS1 = {};
         for iRow = 1:numel(nulling)
             row = nulling(iRow);
@@ -429,12 +445,14 @@ classdef numbers
         dsrKink  = [nulling(~isFold).DSRw2D];
         atrAll   = [nulling.ATR1D];
         percent  = @(values) sprintf('%.0f', 100 * values);
-        keys     = {'nulling/countword', note.tex.word(numel(nulling)); ...
-            'nulling/foldkink/min', percent(min(round(foldKink, 2))); ...
-            'nulling/foldkink/max', percent(max(round(foldKink, 2))); ...
-            'nulling/dsrkink/min', percent(min(round(dsrKink, 2))); ...
-            'nulling/dsrkink/max', percent(max(round(dsrKink, 2))); ...
-            'nulling/atr/min', percent(min(round(atrAll, 2))); 'nulling/atr/max', percent(max(round(atrAll, 2)))};
+        keys     = {
+            'nulling/countword',    note.tex.word(numel(nulling))
+            'nulling/foldkink/min', percent(min(round(foldKink, 2)))
+            'nulling/foldkink/max', percent(max(round(foldKink, 2)))
+            'nulling/dsrkink/min',  percent(min(round(dsrKink, 2)))
+            'nulling/dsrkink/max',  percent(max(round(dsrKink, 2)))
+            'nulling/atr/min',      percent(min(round(atrAll, 2)))
+            'nulling/atr/max',      percent(max(round(atrAll, 2)))};
 
         % --- keys: WM medians of A900 and A600 (the protocols with a fold in WM), UNI1D and ATR1D ---
         subjectFields = cellfun(@matlab.lang.makeValidName, study.subjects, 'UniformOutput', false);
@@ -444,7 +462,8 @@ classdef numbers
             for kind = {'UNI1D', 'ATR'}
                 wmMedians = round(medianOf(protocolName{1}, kind{1}, 'WM'), 2);
                 keyStem   = sprintf('med/%s/WM/%s', protocolName{1}, kind{1});
-                keys      = [keys; {[keyStem '/min'], note.tex.num(min(wmMedians), 2); ...
+                keys      = [keys; {
+                    [keyStem '/min'], note.tex.num(min(wmMedians), 2)
                     [keyStem '/max'], note.tex.num(max(wmMedians), 2)}]; %#ok<AGROW>
             end
         end
@@ -471,14 +490,16 @@ classdef numbers
                 atrSd = cellfun(@(subjectField) [sd.(subjectField).ses_1.ATR.WM, sd.(subjectField).ses_2.ATR.WM], ...
                     subjectFields, 'UniformOutput', false);
                 atrSd = [atrSd{:}];
-                keys  = [keys; {'sd/WM/ATR/min', note.tex.num(min(atrSd), 3); ...
+                keys  = [keys; {
+                    'sd/WM/ATR/min', note.tex.num(min(atrSd), 3)
                     'sd/WM/ATR/max', note.tex.num(max(atrSd), 3)}]; %#ok<AGROW>
             end
             for iSession = 1:2
                 subjectSds = cellfun(@(subjectField) ...
                     sd.(subjectField).(sessionFields{iSession}).ATRcorr.(tissueName{1}), subjectFields);
                 prefix     = sprintf('sd/%s/ATRcorr/%s', tissueName{1}, study.sessions{iSession, 1});
-                keys       = [keys; {[prefix '/min'], note.tex.num(min(subjectSds), 3); ...
+                keys       = [keys; {
+                    [prefix '/min'], note.tex.num(min(subjectSds), 3)
                     [prefix '/max'], note.tex.num(max(subjectSds), 3)}]; %#ok<AGROW>
             end
         end
@@ -531,14 +552,16 @@ classdef numbers
             end
 
             % --- keys: field of view and scan time per session; the rest once (the same in both sessions) ---
-            keys = [keys; {sprintf('acq/%s/fov', session), sprintf('%g\\times%g\\times%g', round(fact.fov, 1)); ...
+            keys = [keys; {
+                sprintf('acq/%s/fov', session),      sprintf('%g\\times%g\\times%g', round(fact.fov, 1))
                 sprintf('acq/%s/scantime', session), ...
-                sprintf('%d\\,min %d\\,s', floor(fact.scanTime / 60), mod(fact.scanTime, 60))}]; %#ok<AGROW>
+                    sprintf('%d\\,min %d\\,s', floor(fact.scanTime / 60), mod(fact.scanTime, 60))}]; %#ok<AGROW>
             if iSession == 1
-                keys = [keys; {'acq/ses-1/grappa', sprintf('%d', fact.grappa); ...
-                    'acq/ses-1/pf', sprintf('%d/8', round(8 * fact.pf)); ...
-                    'acq/fatnav', sprintf('%g', fact.fatnav); ...
-                    'acq/channels', sprintf('%d', fact.channels)}]; %#ok<AGROW>
+                keys = [keys; {
+                    'acq/ses-1/grappa', sprintf('%d', fact.grappa)
+                    'acq/ses-1/pf',     sprintf('%d/8', round(8 * fact.pf))
+                    'acq/fatnav',       sprintf('%g', fact.fatnav)
+                    'acq/channels',     sprintf('%d', fact.channels)}]; %#ok<AGROW>
             end
         end
         note.tex.write_keys(fullfile(config.work, 'tex', 'keys_acquisition.tex'), keys, 'acquisition_keys');
@@ -579,6 +602,7 @@ classdef numbers
                     protocol        = note.config.protocol(config, name{1}, study.sessions{iSession, 1});
                     transforms      = motion_transforms(config, subject{1}, protocol);
                     rmsDisplacement = zeros(1, size(transforms, 3));
+                    % displacement of the sphere relative to the first navigator
                     for iNavigator = 1:size(transforms, 3)
                         relativeTransform           = transforms(:, :, iNavigator) / transforms(:, :, 1) - eye(4);
                         linearPart                  = relativeTransform(1:3, 1:3);
@@ -649,17 +673,19 @@ classdef numbers
             for name = names
                 protocol = note.config.protocol(config, name{1}, session);
 
-                % --- radius of the INV1/INV2 pair after removing their common phase ---
+                % --- radius of the INV1/INV2 pair after removing their common phase (the largest singular value of
+                %     the real 2 x 2 matrix [Re I1 Im I1; Re I2 Im I2]) ---
                 recon             = note.data.recon_files(config, subject{1}, protocol);
                 I1                = complex(read(recon.inv1Real), read(recon.inv1Imag));
                 I2                = complex(read(recon.inv2Real), read(recon.inv2Imag));
                 magnitude1Squared = abs(I1) .^ 2;
                 magnitude2Squared = abs(I2) .^ 2;
-                magnitude         = sqrt(0.5 * (magnitude1Squared + magnitude2Squared) + 0.5 * sqrt(( ...
-                    magnitude2Squared - magnitude1Squared) .^ 2 + 4 * real(conj(I1) .* I2) .^ 2));
+                magnitude         = sqrt(0.5 * (magnitude1Squared + magnitude2Squared) ...
+                    + 0.5 * sqrt((magnitude2Squared - magnitude1Squared) .^ 2 + 4 * real(conj(I1) .* I2) .^ 2));
                 clear I1 I2 magnitude1Squared magnitude2Squared
 
-                % --- tissue maps, R1 and eta of model ME, Sa2RAGE B1+ in the MP2RAGE grid ---
+                % --- tissue maps, R1 and eta of model ME, Sa2RAGE B1+ in the MP2RAGE grid; R1 of M0 (ATR1D) and
+                %     MB (ATR1DB1c) only for the mask ---
                 tissueProbability = cellfun(@double, note.data.tissue_maps(config, subject{1}, protocol), ...
                     'UniformOutput', false);
                 R1      = read(note.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1'));
@@ -693,8 +719,8 @@ classdef numbers
                     'SigmaVoxels', sigmaVoxels, 'Iterations', fitParameters.iterations);
 
                 % --- residual ratio and its 10-90 % spread in pure tissue (quality of the fit) ---
-                ratio  = signalRatio ./ (receiveField .* (weights * pdTissue'));
-                spread = arrayfun(@(iTissue) diff(note.util.percentile(ratio(pure(:, iTissue)), [10 90])), 1:3);
+                ratio        = signalRatio ./ (receiveField .* (weights * pdTissue'));
+                spread       = arrayfun(@(iTissue) diff(note.util.percentile(ratio(pure(:, iTissue)), [10 90])), 1:3);
                 key          = matlab.lang.makeValidName(sprintf('%s_%s', subject{1}, name{1}));
                 result.(key) = struct('subject', subject{1}, 'protocol', name{1}, 'PD', pdTissue, ...
                     'n', sum(pure, 1), 'spread', spread);
@@ -708,7 +734,7 @@ classdef numbers
     end
 end
 
-% =====================================================================================================================
+% --- local functions ---
 
 function keys = flatten(value, prefix)
 % Keys of a struct: nested fields joined with '/', vector entries numbered /1, /2, ...; text values are skipped.
@@ -773,7 +799,7 @@ for iB1 = 1:numel(parameters.B1Variation)
     for iTissue = 1:2
         distance                             = abs(mod(atrLookupTable - atrValue(iTissue) + 0.5, 1) - 0.5);
         [~, iNearest]                        = min(distance);
-        sensitivity.(tissues{iTissue})(iB1)  = 100 * (R1(iNearest) / truth(iTissue) - 1);
+        sensitivity.(tissues{iTissue})(iB1) = 100 * (R1(iNearest) / truth(iTissue) - 1);
     end
 end
 end

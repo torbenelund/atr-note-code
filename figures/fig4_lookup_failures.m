@@ -43,6 +43,7 @@ parameterFile = options.ParameterFile;
 parameters         = jsondecode(fileread(parameterFile));
 analysisParameters = note.config.analysis(config);
 style              = note.fig.style();
+% the four look-ups (desc of the derivatives) and their labels; rows of the figure in this order
 lookups            = {'UNI1D', 'UNIw2D', 'DSRw2D', 'ATR1D'};
 lookupLabels       = {'UNI 1D-LUT', 'UNI-weighted 2D-LUT', 'DSR-weighted 2D-LUT', 'ATR 1D-LUT'};
 keyColour          = struct('UNIfold', style.uni, 'DSRkink', style.dsr, 'wrap', [0 0 0]);
@@ -54,12 +55,14 @@ protocols             = note.config.protocols(config, 'Session', parameters.sess
 protocols             = protocols(strcmp({protocols.name}, parameters.protocol));
 lookupTable           = note.data.lookup_table(config, parameters.subject, protocols);
 lookupTableParameters = lookupTable.MP2RAGE;
-R1Grid = lookupTable.R1(:);
+R1Grid                = lookupTable.R1(:);
 % model signal pair on the R1 grid of the look-up, for a given eta and B1+
-model  = @(eta, B1) atr.model.signal(struct('TR', lookupTableParameters.TR, 'TI', lookupTableParameters.TIs, ...
-    'FA', lookupTableParameters.FlipDegrees, 'ES', lookupTableParameters.TRFLASH, 'nPart', ...
-    lookupTableParameters.NZslices), R1Grid, 'B1', B1, 'Eta', eta);
-Smodel         = model(lookupTable.invEff, lookupTable.B1);
+sequence = struct('TR', lookupTableParameters.TR, 'TI', lookupTableParameters.TIs, ...
+    'FA', lookupTableParameters.FlipDegrees, 'ES', lookupTableParameters.TRFLASH, ...
+    'nPart', lookupTableParameters.NZslices);
+model    = @(eta, B1) atr.model.signal(sequence, R1Grid, 'B1', B1, 'Eta', eta);
+% curve 0: the model of the look-up table (B1+ = 1, eta 0.96)
+Smodel   = model(lookupTable.invEff, lookupTable.B1);
 % check: the model reproduces the UNI and DSR of the look-up table
 uniModel   = atr.model.contrasts(Smodel(:, 1), Smodel(:, 2));
 dsrModel   = (abs(Smodel(:, 1)) - abs(Smodel(:, 2))) ./ (2 * (abs(Smodel(:, 1)) + abs(Smodel(:, 2))));
@@ -75,31 +78,32 @@ I2          = complex(read(recon.inv2Real), read(recon.inv2Imag));
 reconHeader = niftiinfo(recon.inv1Real);
 voxelSize   = reconHeader.PixelDimensions(1:3);
 tissue      = cell(1, 3);
-for n = 1:3
-    tissue{n} = read(note.data.tissue_file(config, parameters.subject, protocols, n));
+for iTissue = 1:3
+    tissue{iTissue} = read(note.data.tissue_file(config, parameters.subject, protocols, iTissue));
 end
 brain = (tissue{1} + tissue{2} + tissue{3}) > analysisParameters.brainThreshold;
-R1    = struct();
-for k = 1:4
-    R1.(lookups{k}) = read(note.data.derivative(config, parameters.subject, protocols, lookups{k}));
+R1    = struct();                                     % R1.<look-up>: the R1 map of each look-up
+for iLookup = 1:4
+    R1.(lookups{iLookup}) = read(note.data.derivative(config, parameters.subject, protocols, lookups{iLookup}));
 end
 R1Corrected = read(note.data.derivative(config, parameters.subject, protocols, 'ATR1DEtaR1'));
 etaMap      = read(note.data.derivative(config, parameters.subject, protocols, 'ATR1DEtaR1', 'Suffix', 'eta'));
 B1Map       = read(note.data.derivative(config, parameters.subject, protocols, 'B1inMP2RAGE', 'Suffix', 'TB1map'));
 
-% corrected model: linear eta(R1) fitted to the eta map, brain-median B1+
-% voxels with R1 and eta inside the fit range; eta clipped to [0.75, 1]
+% curve 1, the corrected model: linear eta(R1) fitted to the eta map of model ME, at the brain-median B1+;
+% fit on voxels with R1 and eta inside the fit range (eta not at its clip limits); eta clipped to [0.75, 1]
 R1Brain     = R1Corrected(brain);
 etaBrain    = etaMap(brain);
 fitMask     = R1Brain > 0.2 & R1Brain < 2.0 & etaBrain > 0.751 & etaBrain < 0.999;
 etaLine     = polyfit(R1Brain(fitMask), etaBrain(fitMask), 1);                  % [slope intercept]
-etaFunction = @(x) min(max(etaLine(2) + etaLine(1) * x, 0.75), 1.00);
+etaFunction = @(R1Value) min(max(etaLine(2) + etaLine(1) * R1Value, 0.75), 1.00);
 % curve of the corrected model at the brain-median B1+
 B1Median = median(B1Map(brain & B1Map > 0));
 S1Model  = model(etaFunction(R1Grid), B1Median);
 clear R1Brain etaBrain etaMap B1Map
 
-% remove the common phase of INV1 and INV2 (maximum likelihood), so both become real
+% remove the common phase of INV1 and INV2 (maximum likelihood: half the angle of I1^2 + I2^2), so both become
+% real signed signals s1, s2
 rotation = exp(-0.5i * angle(I1 .^ 2 + I2 .^ 2));
 s1       = real(rotation .* I1);
 s2       = real(rotation .* I2);
@@ -110,7 +114,8 @@ s2       = s2 .* signFlip;
 clear rotation signFlip I1 I2
 magnitude = sqrt(s1 .^ 2 + s2 .^ 2);
 
-% amplitude normalisation with tissue PD
+% --- amplitude normalisation: measured = receive field x PD x model; the voxel signals are divided by a smooth
+%     receive field and the PD, so that they land on the model curves ---
 % PD map from the tissue fractions and the tissue PDs of the other protocols
 pdTissue     = tissue_pd(config, parameters.subject, protocols);                  % [GM WM CSF]
 pdMap        = ones(size(brain));
@@ -118,26 +123,26 @@ weightSum    = max(tissue{1} + tissue{2} + tissue{3}, 1e-6);
 pdBrain      = (tissue{1} * pdTissue(1) + tissue{2} * pdTissue(2) + tissue{3} * pdTissue(3)) ./ weightSum;
 pdMap(brain) = pdBrain(brain);
 clear pdBrain weightSum
-% model signal magnitude at each voxel's corrected R1
-index = interp1(R1Grid, 1:numel(R1Grid), R1Corrected, 'next');
+% model signal magnitude at each voxel's corrected R1 (the next grid point; clamped at both ends of the grid)
+index                           = interp1(R1Grid, 1:numel(R1Grid), R1Corrected, 'next');
 index(R1Corrected <= R1Grid(1)) = 1;
-index(isnan(index))   = numel(R1Grid);
+index(isnan(index))             = numel(R1Grid);
 radiusModel           = vecnorm(S1Model, 2, 2);
 amplitudeVoxel        = zeros(size(brain));
 amplitudeVoxel(brain) = magnitude(brain) ./ (pdMap(brain) .* radiusModel(index(brain)));  % receive field x PD per voxel
 sigmaVoxels           = parameters.sigmaMm ./ voxelSize;
 % smooth receive field (normalised Gaussian smoothing in the brain), times PD = expected amplitude
-amplitudeSmooth = note.util.gauss_smooth(amplitudeVoxel, sigmaVoxels) ./ max(note.util.gauss_smooth(double(brain), ...
-    sigmaVoxels), 1e-6);
-amplitude = amplitudeSmooth .* pdMap;
+amplitudeSmooth = note.util.gauss_smooth(amplitudeVoxel, sigmaVoxels) ...
+    ./ max(note.util.gauss_smooth(double(brain), sigmaVoxels), 1e-6);
+amplitude       = amplitudeSmooth .* pdMap;
 clear amplitudeVoxel amplitudeSmooth index magnitude R1Corrected
 
 % voxel signals scaled to the model units (x scale) and the R1 of each look-up per voxel
 S2d     = s2(brain) ./ amplitude(brain) * parameters.scale;
 S1d     = s1(brain) ./ amplitude(brain) * parameters.scale;
 R1Voxel = struct();
-for k = 1:4
-    R1Voxel.(lookups{k}) = R1.(lookups{k})(brain);
+for iLookup = 1:4
+    R1Voxel.(lookups{iLookup}) = R1.(lookups{iLookup})(brain);
 end
 tissueVoxel = cellfun(@(probability) probability(brain) > analysisParameters.tissueThreshold, tissue, ...
     'UniformOutput', false);
@@ -151,18 +156,19 @@ tissueNames = {'GM', 'WM', 'CSF'};
 % tissue medians of every look-up and the share of voxels that differ from the ATR by more than r1DiffThreshold
 for iTissue = 1:3
     inTissue = tissue{iTissue} > analysisParameters.tissueThreshold;
-    for k = 1:4
-        numbers.median.(tissueNames{iTissue}).(lookups{k}) = median(R1.(lookups{k})(inTissue));
+    for iLookup = 1:4
+        numbers.median.(tissueNames{iTissue}).(lookups{iLookup}) = median(R1.(lookups{iLookup})(inTissue));
     end
-    for k = 1:3
-        differenceR1 = abs(R1.(lookups{k})(inTissue) - R1.ATR1D(inTissue));
-        numbers.fracDiffGt005.(tissueNames{iTissue}).(lookups{k}) = 100 ...
+    % the three look-ups other than ATR1D
+    for iLookup = 1:3
+        differenceR1 = abs(R1.(lookups{iLookup})(inTissue) - R1.ATR1D(inTissue));
+        numbers.fracDiffGt005.(tissueNames{iTissue}).(lookups{iLookup}) = 100 ...
             * mean(differenceR1 > analysisParameters.r1DiffThreshold);
     end
 end
 clear differenceR1 inTissue
 
-% ---- key points of the model curves ------------------------------------------------------------------------
+% ---- key points (UNI folds, DSR kinks, wraps) of the two model curves, in the scaled S2/S1 plane ------------
 curve0            = key_points(Smodel, parameters.scale);
 curve1            = key_points(S1Model, parameters.scale);
 numbers.keyPoints = struct('type', curve0.type, 'R1', num2cell(R1Grid(curve0.index)));
@@ -173,35 +179,38 @@ keyWM  = zeros(0, 2);
 % key points that lie in populated parts of the plane widen the zoom windows (CSF: R1 < 0.8; WM)
 for curveSet = {curve0, curve1}
     curve = curveSet{1};
-    for k = 1:numel(curve.index)
-        i     = curve.index(k);
-        point = [curve.x(i), curve.y(i)];
+    for iPoint = 1:numel(curve.index)
+        iGrid = curve.index(iPoint);                      % the point's index on the R1 grid
+        point = [curve.x(iGrid), curve.y(iGrid)];
         % share of voxels within keyPointRadius of the point
         populated = mean((S2d - point(1)) .^ 2 + (S1d - point(2)) .^ 2 < parameters.keyPointRadius ^ 2) ...
             >= parameters.keyPointMinFraction;
         if ~populated
             continue
         end
-        if R1Grid(i) < 0.8
+        if R1Grid(iGrid) < 0.8
             keyCSF(end + 1, :) = point; %#ok<AGROW>
-        elseif R1Grid(i) <= 2.0
+        elseif R1Grid(iGrid) <= 2.0
             keyWM(end + 1, :) = point; %#ok<AGROW>
         end
     end
 end
-% zoom windows around the CSF and WM voxels; the whole-plane window includes both
-zooms = [data_box(S2d, S1d, tissueVoxel{3}, [10 90], 0.2, keyCSF, 3.9 / 3.7), ...
+% zoom windows around the CSF and WM voxels (percentile range, margin, key points, aspect ratio);
+% the whole-plane window includes the origin and the corners of both zooms
+zooms   = [data_box(S2d, S1d, tissueVoxel{3}, [10 90], 0.2, keyCSF, 3.9 / 3.7), ...
     data_box(S2d, S1d, tissueVoxel{2}, [5 95], 0.2, keyWM, 2.4 / 1.9)];
-corners = [zooms(1).xlim([1 1 2 2])', zooms(1).ylim([1 2 1 2])'; zooms(2).xlim([1 1 2 2])', zooms(2).ylim([1 2 1 2])'];
+corners = [zooms(1).xlim([1 1 2 2])', zooms(1).ylim([1 2 1 2])'
+    zooms(2).xlim([1 1 2 2])', zooms(2).ylim([1 2 1 2])'];
 whole   = data_box(S2d, S1d, true(size(S2d)), [0.2 99.8], 0.1, [0 0; corners], 13 / 8.5);
+
 whole.xlim(2)       = parameters.topXMax;
 numbers.zoomWindows = struct('whole', whole, 'csf', zooms(1), 'wm', zooms(2));
 
 % ---- region slices (canonical orientation) ------------------------------------------------------------------
 [~, regions] = region_setup(@(key) note.data.derivative(config, parameters.subject, protocols, key), ...
-    @(n) note.data.tissue_file(config, parameters.subject, protocols, n), lookups, parameters.regions);
+    @(iTissue) note.data.tissue_file(config, parameters.subject, protocols, iTissue), lookups, parameters.regions);
 
-% ---- layout (inches; as the matplotlib original) ------------------------------------------------------------
+% ---- layout (inches; as the matplotlib original): a top row of two whole planes, then a 4 x 4 grid ------------
 figWidth   = style.width.double / 2.54;
 leftMargin = 0.042;
 rightEdge  = 0.93;
@@ -215,9 +224,11 @@ rowGap     = 0.07;
 columnGap  = 0.09;
 topWidth   = (rightEdge - leftMargin - gapTop - gapBar - barWidth) / 2 * figWidth;
 topHeight  = topWidth * diff(whole.ylim) / diff(whole.xlim);
+% width/height of the four grid columns: region 1, CSF zoom, WM zoom, region 2
 aspect     = [size(regions(1).crop.ATR1D, 2) / size(regions(1).crop.ATR1D, 1), ...
     diff(zooms(1).xlim) / diff(zooms(1).ylim), diff(zooms(2).xlim) / diff(zooms(2).ylim), ...
     size(regions(2).crop.ATR1D, 2) / size(regions(2).crop.ATR1D, 1)];
+% the cell height that fills the width; the figure height follows
 cellHeight  = (rightEdge - leftMargin) * figWidth / (sum(aspect) + 3 * columnGap * mean(aspect));
 figHeight   = topIn + topHeight + gapIn + cellHeight * (4 + 3 * rowGap) + bottomIn;
 topY        = 1 - topIn / figHeight;
@@ -228,6 +239,7 @@ gridTop    = topPosition(1, 2) - gapIn / figHeight;
 columnLeft = leftMargin + [0, cumsum(aspect(1:3) * cellHeight + columnGap * mean(aspect) * cellHeight)] / figWidth;
 rowBottom  = gridTop - ((1:4) * cellHeight + (0:3) * rowGap * cellHeight) / figHeight;
 
+% the signal plane: voxel signals, model curve 0 and the colours shared by all plane panels
 fig             = figure('Visible', 'off', 'Color', 'w', 'Units', 'inches', 'Position', [1 1 figWidth figHeight]);
 plane           = struct();
 plane.colours   = colours;
@@ -240,24 +252,24 @@ plane.keyColour = keyColour;
 
 % top row: whole curve, UNI 1D-LUT and ATR 1D-LUT
 % UNI 1D-LUT (left) and ATR 1D-LUT (right): all voxels coloured by the look-up's R1
+topLookups = [1 4];
 for iPanel = 1:2
-    k       = [1 4];
     axPanel = axes(fig, 'Units', 'normalized', 'Position', topPosition(iPanel, :));
-    rgb     = note.fig.banded_colour(R1Voxel.(lookups{k(iPanel)}), colours, edges);
+    rgb     = note.fig.banded_colour(R1Voxel.(lookups{topLookups(iPanel)}), colours, edges);
     sizePt  = [topWidth topHeight] * 72;
     draw_plane(axPanel, plane, rgb, whole, figWidth * 0.45, sizePt);
     % frames of the two zoom windows
-    for z = 1:2
-        rectangle(axPanel, 'Position', [zooms(z).xlim(1), zooms(z).ylim(1), diff(zooms(z).xlim), ...
-            diff(zooms(z).ylim)], ...
-            'EdgeColor', zoomColours{z}, 'LineWidth', 0.8);
+    for iZoom = 1:2
+        rectangle(axPanel, 'Position', [zooms(iZoom).xlim(1), zooms(iZoom).ylim(1), diff(zooms(iZoom).xlim), ...
+            diff(zooms(iZoom).ylim)], ...
+            'EdgeColor', zoomColours{iZoom}, 'LineWidth', 0.8);
     end
     if iPanel == 1
         place_labels(axPanel, plane, whole, sizePt, zooms);
         ylabel(axPanel, '$S_1\times100$ [a.u.]', 'FontSize', 7, 'Interpreter', 'latex');
     end
-    text(axPanel, 0.03, 0.96, ['\textbf{' lookupLabels{k(iPanel)} '}'], 'Units', 'normalized', 'FontSize', 7, ...
-        'Interpreter', 'latex', 'VerticalAlignment', 'top', 'BackgroundColor', 'w', 'Margin', 1);
+    text(axPanel, 0.03, 0.96, ['\textbf{' lookupLabels{topLookups(iPanel)} '}'], 'Units', 'normalized', ...
+        'FontSize', 7, 'Interpreter', 'latex', 'VerticalAlignment', 'top', 'BackgroundColor', 'w', 'Margin', 1);
     xlabel(axPanel, '$S_2\times100$ [a.u.]', 'FontSize', 7, 'Interpreter', 'latex');
 end
 
@@ -281,16 +293,16 @@ for iRow = 1:4
                 ylabel(axPanel, ['\textbf{' lookupLabels{iRow} '}'], 'FontSize', 7, 'Interpreter', 'latex');
             end
         else
-            % zoom of the signal plane
-            z      = iColumn - 1;
+            % columns 2 and 3: zoom of the signal plane (CSF, WM)
+            iZoom  = iColumn - 1;
             sizePt = [aspect(iColumn) * cellHeight, cellHeight] * 72;
-            draw_plane(axPanel, plane, rgb, zooms(z), figWidth * 0.22, sizePt);
+            draw_plane(axPanel, plane, rgb, zooms(iZoom), figWidth * 0.22, sizePt);
             axPanel.YTickLabel = {};
             % the coloured frame covers the axis lines
             axPanel.Layer      = 'bottom';
-            rectangle(axPanel, 'Position', [zooms(z).xlim(1), zooms(z).ylim(1), diff(zooms(z).xlim), ...
-                diff(zooms(z).ylim)], ...
-                'EdgeColor', zoomColours{z}, 'LineWidth', 0.9, 'Clipping', 'off');
+            rectangle(axPanel, 'Position', [zooms(iZoom).xlim(1), zooms(iZoom).ylim(1), diff(zooms(iZoom).xlim), ...
+                diff(zooms(iZoom).ylim)], ...
+                'EdgeColor', zoomColours{iZoom}, 'LineWidth', 0.9, 'Clipping', 'off');
             if iRow < 4
                 axPanel.XTickLabel = {};
             else
@@ -311,7 +323,7 @@ for iRegion = 1:2
 end
 banded_bar(fig, [rightEdge - barWidth, topPosition(1, 2), barWidth, topPosition(1, 4)], colours, parameters.vMax);
 
-% title line over the whole figure
+% title line over the whole figure: protocol, subject, resolution and the two region slices
 overlay   = axes(fig, 'Units', 'normalized', 'Position', [0 0 1 1], 'Visible', 'off', 'XLim', [0 1], 'YLim', [0 1]);
 planeName = @(region) sprintf('%s $%s$ = %g mm', region.planeName, region.axisName, region.position);
 text(overlay, leftMargin, 0.995, ...
@@ -329,22 +341,25 @@ end
 writelines(jsonencode(numbers, 'PrettyPrint', true), ...
     fullfile(resultsFolder, sprintf('fig4_numbers_%s_%s.json', parameters.subject, parameters.protocol)));
 medians = numbers.median;
-note.tex.write_keys(fullfile(config.work, 'tex', 'keys_fig4.tex'), { ...
-    'fig4/subject', sprintf('%d', sscanf(parameters.subject, 'sub-%d')); ...
-    'fig4/csf/UNI1D', note.tex.num(medians.CSF.UNI1D, 2); 'fig4/csf/ATR1D', note.tex.num(medians.CSF.ATR1D, 2); ...
-    'fig4/wm/UNI1D', note.tex.num(medians.WM.UNI1D, 2); 'fig4/wm/ATR1D', note.tex.num(medians.WM.ATR1D, 2); ...
-    'fig4/uniw2d/wm_frac_gt005', sprintf('%.0f', numbers.fracDiffGt005.WM.UNIw2D); ...
-    'fig4/region1/position', sprintf('%g', parameters.regions(1).position); ...
-    'fig4/region2/position', sprintf('%g', parameters.regions(2).position); ...
-    'fig4/region1/grey/lo', sprintf('%g', parameters.regions(1).greyRange(1)); ...
-    'fig4/region1/grey/hi', note.tex.num(parameters.regions(1).greyRange(2), 1); ...
-    'fig4/region2/grey/lo', sprintf('%g', parameters.regions(2).greyRange(1)); ...
-    'fig4/region2/grey/hi', note.tex.num(parameters.regions(2).greyRange(2), 1)}, 'fig4_lookup_failures');
+keys    = {
+    'fig4/subject',              sprintf('%d', sscanf(parameters.subject, 'sub-%d'))
+    'fig4/csf/UNI1D',            note.tex.num(medians.CSF.UNI1D, 2)
+    'fig4/csf/ATR1D',            note.tex.num(medians.CSF.ATR1D, 2)
+    'fig4/wm/UNI1D',             note.tex.num(medians.WM.UNI1D, 2)
+    'fig4/wm/ATR1D',             note.tex.num(medians.WM.ATR1D, 2)
+    'fig4/uniw2d/wm_frac_gt005', sprintf('%.0f', numbers.fracDiffGt005.WM.UNIw2D)
+    'fig4/region1/position',     sprintf('%g', parameters.regions(1).position)
+    'fig4/region2/position',     sprintf('%g', parameters.regions(2).position)
+    'fig4/region1/grey/lo',      sprintf('%g', parameters.regions(1).greyRange(1))
+    'fig4/region1/grey/hi',      note.tex.num(parameters.regions(1).greyRange(2), 1)
+    'fig4/region2/grey/lo',      sprintf('%g', parameters.regions(2).greyRange(1))
+    'fig4/region2/grey/hi',      note.tex.num(parameters.regions(2).greyRange(2), 1)};
+note.tex.write_keys(fullfile(config.work, 'tex', 'keys_fig4.tex'), keys, 'fig4_lookup_failures');
 note.fig.save_figure(fig, fullfile(config.work, 'figures', 'fig4_lookup_failures'));
 close(fig);
 end
 
-% =============================================================================================================
+% --- local functions ---
 
 function pd = tissue_pd(config, subject, protocol)
 % Tissue PD [GM WM CSF]: mean of the fits (note.numbers.pd_fit, model ME) on the other protocols of the session.
@@ -354,8 +369,8 @@ others = others(~strcmp({others.name}, protocol.name) & ismember({others.name}, 
     {'A900', 'B900', 'C900', 'A600', 'B600', 'C600'}));
 % PD of each other protocol from results/pd_fit_<session>.json
 pd = zeros(numel(others), 3);
-for k = 1:numel(others)
-    pd(k, :) = fits.(matlab.lang.makeValidName(sprintf('%s_%s', subject, others(k).name))).PD(:)';
+for iOther = 1:numel(others)
+    pd(iOther, :) = fits.(matlab.lang.makeValidName(sprintf('%s_%s', subject, others(iOther).name))).PD(:)';
 end
 pd = mean(pd, 1);
 end
@@ -363,18 +378,18 @@ end
 function curve = key_points(signals, scale)
 % Model curve in plot units with its UNI folds (S1 = +-S2), DSR kinks (S1 = 0) and wraps (S2 = 0).
 nPoints   = size(signals, 1);
-crossings = @(v) find(diff(sign(v)) ~= 0);
+crossings = @(values) find(diff(sign(values)) ~= 0);         % grid index before each sign change
 % folds where |S1| = |S2| (inside the grid), kinks at S1 = 0, wraps at S2 = 0
 fold        = [crossings(signals(:, 1) + signals(:, 2)); crossings(signals(:, 1) - signals(:, 2))];
 fold        = fold(fold > 1 & fold < nPoints - 1);
 kink        = crossings(signals(:, 1));
 wrap        = crossings(signals(:, 2));
 curve.index = [fold; kink; wrap];
-curve.type  = [repmat({'UNIfold'}, numel(fold), 1); repmat({'DSRkink'}, numel(kink), 1); repmat({'wrap'}, ...
-    numel(wrap), 1)];
+curve.type  = [repmat({'UNIfold'}, numel(fold), 1); repmat({'DSRkink'}, numel(kink), 1)
+    repmat({'wrap'}, numel(wrap), 1)];
 curve.label = strrep(strrep(curve.type, 'UNIfold', 'UNI fold'), 'DSRkink', 'DSR kink');
-curve.x     = signals(:, 2) * scale;
-curve.y     = signals(:, 1) * scale;
+curve.x     = signals(:, 2) * scale;                         % S2 on the horizontal axis
+curve.y     = signals(:, 1) * scale;                         % S1 on the vertical axis
 end
 
 function limits = data_box(x, y, mask, percents, pad, extra, aspect)
@@ -386,11 +401,11 @@ x1          = percentileX(2);
 y0          = percentileY(1);
 y1          = percentileY(2);
 % include the extra points, pad, then widen the shorter side to the aspect ratio
-for k = 1:size(extra, 1)
-    x0 = min(x0, extra(k, 1));
-    x1 = max(x1, extra(k, 1));
-    y0 = min(y0, extra(k, 2));
-    y1 = max(y1, extra(k, 2));
+for iExtra = 1:size(extra, 1)
+    x0 = min(x0, extra(iExtra, 1));
+    x1 = max(x1, extra(iExtra, 1));
+    y0 = min(y0, extra(iExtra, 2));
+    y1 = max(y1, extra(iExtra, 2));
 end
 dx        = pad * (x1 - x0);
 dy        = pad * (y1 - y0);
@@ -400,6 +415,7 @@ y0        = y0 - dy;
 y1        = y1 + dy;
 boxWidth  = x1 - x0;
 boxHeight = y1 - y0;
+% too narrow: widen around the centre; too wide: heighten around the centre
 if boxWidth / boxHeight < aspect
     centreX = 0.5 * (x0 + x1);
     x0      = centreX - 0.5 * boxHeight * aspect;
@@ -433,12 +449,13 @@ plot(ax, -curve.x, -curve.y, ':', 'Color', [0.6 0.6 0.6], 'LineWidth', 0.8);    
 draw = 1:10:numel(curve.x);                                                     % 0.001 s^-1 steps
 plot(ax, curve.x(draw), curve.y(draw), '-', 'Color', 'w', 'LineWidth', 2.6);
 curveColour = note.fig.banded_colour(plane.R1Grid(draw), plane.colours, plane.edges);
-patch(ax, 'XData', [curve.x(draw); NaN], 'YData', [curve.y(draw); NaN], 'FaceColor', 'none', 'EdgeColor', 'flat', ...
-    'FaceVertexCData', [curveColour; 0 0 0], 'LineWidth', 1.4);
-for k = 1:numel(curve.index)
-    i = curve.index(k);
-    plot(ax, curve.x(i), curve.y(i), 'o', 'MarkerSize', 4.2, 'MarkerFaceColor', 'w', ...
-        'MarkerEdgeColor', plane.keyColour.(curve.type{k}), 'LineWidth', 1.3);
+% a patch with flat edge colours draws the curve with one colour per segment (NaN ends it without closing)
+patch(ax, 'XData', [curve.x(draw); NaN], 'YData', [curve.y(draw); NaN], 'FaceColor', 'none', ...
+    'EdgeColor', 'flat', 'FaceVertexCData', [curveColour; 0 0 0], 'LineWidth', 1.4);
+for iPoint = 1:numel(curve.index)
+    iGrid = curve.index(iPoint);
+    plot(ax, curve.x(iGrid), curve.y(iGrid), 'o', 'MarkerSize', 4.2, 'MarkerFaceColor', 'w', ...
+        'MarkerEdgeColor', plane.keyColour.(curve.type{iPoint}), 'LineWidth', 1.3);
 end
 % equal aspect; ticks as matplotlib would choose them for the panel size
 set(ax, 'XLim', limits.xlim, 'YLim', limits.ylim, 'DataAspectRatio', [1 1 1], 'Box', 'off', 'Layer', 'top', ...
@@ -449,6 +466,7 @@ ax.YTick      = note.fig.auto_ticks(limits.ylim, min(9, floor(sizePt(2) / 12)));
 ax.XTickLabel = tick_labels(ax.XTick);
 ax.YTickLabel = tick_labels(ax.YTick);
 note.fig.draw_frame(ax, 'LineWidth', 0.8, 'Colour', 'k');
+% the frame and ticks must not change the limits
 ax.XLim = limits.xlim;
 ax.YLim = limits.ylim;
 end
@@ -463,26 +481,28 @@ if numel(ticks) > 1
         decimals = decimals + 1;
     end
 end
-labels = arrayfun(@(v) sprintf('$%.*f$', decimals, v), ticks, 'UniformOutput', false);
+labels = arrayfun(@(tick) sprintf('$%.*f$', decimals, tick), ticks, 'UniformOutput', false);
 end
 
 function imageData = density_image(pointX, pointY, rgb, limits, widthIn)
 % Exact alpha blending of all voxels on a pixel grid (3.5 pixels at 300 dpi): colour = mean colour of the voxels in
 % the pixel, opacity = 1 - exp(-n/n0) with n0 = 0.35 x the 95th percentile of the non-empty pixel counts; composited
-% on white. pixel grid of the panel, and the pixel of every voxel inside it
+% on white.
+
+% pixel grid of the panel, and the pixel (0-based row, column) of every voxel inside it
 nColumns = round(widthIn * 300 / 3.5);
 nRows    = round(nColumns * diff(limits.ylim) / diff(limits.xlim));
 iColumn  = floor((pointX - limits.xlim(1)) / diff(limits.xlim) * nColumns);
 iRow     = floor((pointY - limits.ylim(1)) / diff(limits.ylim) * nRows);
 isInside = iColumn >= 0 & iColumn < nColumns & iRow >= 0 & iRow < nRows;
-subject  = [iRow(isInside) + 1, iColumn(isInside) + 1];
+pixelSubscripts = [iRow(isInside) + 1, iColumn(isInside) + 1];
 % voxels per pixel; opacity saturates with the count
-count     = accumarray(subject, 1, [nRows nColumns]);
+count     = accumarray(pixelSubscripts, 1, [nRows nColumns]);
 n0        = 0.35 * note.util.percentile(count(count > 0), 95);
 alpha     = 1 - exp(-count / n0);
 imageData = ones(nRows, nColumns, 3);
 for iChannel = 1:3
-    meanColour    = accumarray(subject, rgb(isInside, iChannel), [nRows nColumns]) ./ max(count, 1);
+    meanColour                = accumarray(pixelSubscripts, rgb(isInside, iChannel), [nRows nColumns]) ./ max(count, 1);
     imageData(:, :, iChannel) = alpha .* meanColour + (1 - alpha);
 end
 end
@@ -499,20 +519,21 @@ y0       = limits.ylim(1);
 y1       = limits.ylim(2);
 toPt     = @(u, v) deal((u - x0) / (x1 - x0) * widthPt, (v - y0) / (y1 - y0) * heightPt);
 % occupancy grid: cells with voxels or the curve (and its neighbours) are 'visible'
-nBinsX           = 160;
+nBinsX           = 160;                                         % cells of about the same size in pt
 nBinsY           = floor(160 * heightPt / widthPt);
 counts           = histcounts2(plane.S2d, plane.S1d, linspace(x0, x1, nBinsX + 1), linspace(y0, y1, nBinsY + 1));
 counts           = counts / max(sum(counts(:)), 1);
 visible          = counts > 0.02 * max(counts(:));
 gridX            = linspace(0, widthPt, nBinsX + 1);
 gridY            = linspace(0, heightPt, nBinsY + 1);
-below            = @(grid, v) sum(grid(:)' < v(:), 2);                    % numpy searchsorted (left)
-clampIndex       = @(i, n) min(max(i, 0), n - 1) + 1;                  % 0-based clip, to 1-based
+below            = @(grid, values) sum(grid(:)' < values(:), 2);          % numpy searchsorted (left)
+clampIndex       = @(index, count) min(max(index, 0), count - 1) + 1;     % 0-based clip, to 1-based
 curve            = plane.curve;
 [curveX, curveY] = toPt(curve.x, curve.y);
 inside           = curveX >= 0 & curveX <= widthPt & curveY >= 0 & curveY <= heightPt;
 curveI           = clampIndex(below(gridX, curveX(inside)) - 1, nBinsX);
 curveJ           = clampIndex(below(gridY, curveY(inside)) - 1, nBinsY);
+% the cells of the curve and their four neighbours
 visible(sub2ind(size(visible), curveI, curveJ)) = true;
 for offset = [-1 1]
     visible(sub2ind(size(visible), min(max(curveI + offset, 1), nBinsX), curveJ)) = true;
@@ -520,19 +541,19 @@ for offset = [-1 1]
 end
 % key points and zoom frames in points (labels should avoid them)
 [keyX, keyY] = toPt(curve.x(curve.index), curve.y(curve.index));
-zoomRect     = zeros(numel(zooms), 4);
-for z = 1:numel(zooms)
-    [zoomX0, zoomY0] = toPt(zooms(z).xlim(1), zooms(z).ylim(1));
-    [zoomX1, zoomY1] = toPt(zooms(z).xlim(2), zooms(z).ylim(2));
-    zoomRect(z, :)   = [zoomX0 zoomY0 zoomX1 zoomY1];
+zoomRect     = zeros(numel(zooms), 4);                              % [x0 y0 x1 y1] [pt] per zoom
+for iZoom = 1:numel(zooms)
+    [zoomX0, zoomY0]   = toPt(zooms(iZoom).xlim(1), zooms(iZoom).ylim(1));
+    [zoomX1, zoomY1]   = toPt(zooms(iZoom).xlim(2), zooms(iZoom).ylim(2));
+    zoomRect(iZoom, :) = [zoomX0 zoomY0 zoomX1 zoomY1];
 end
 % candidate positions of each label: 3 radii x 24 angles around its point, each with a cost
 boxWidth   = 44;
 boxHeight  = 19;
 candidates = {};
-for k = 1:numel(curve.index)
-    i        = curve.index(k);
-    [pointX, pointY] = toPt(curve.x(i), curve.y(i));
+for iPoint = 1:numel(curve.index)
+    iGrid            = curve.index(iPoint);
+    [pointX, pointY] = toPt(curve.x(iGrid), curve.y(iGrid));
     if ~(pointX > 0 && pointX < widthPt && pointY > 0 && pointY < heightPt)
         continue
     end
@@ -571,8 +592,8 @@ for k = 1:numel(curve.index)
             leaderJ   = clampIndex(below(gridY, pointY + fractions * dy) - 1, nBinsY);
             cost      = cost + 0.5 * mean(visible(sub2ind(size(visible), leaderI, leaderJ)));
             cost      = cost + 5 * sum(keyX > box(1) - 4 & keyX < box(3) + 4 & keyY > box(2) - 4 & keyY < box(4) + 4);
-            for z = 1:size(zoomRect, 1)
-                zoomBox = zoomRect(z, :);
+            for iZoom = 1:size(zoomRect, 1)
+                zoomBox = zoomRect(iZoom, :);
                 hit     = ~(box(3) < zoomBox(1) || box(1) > zoomBox(3) || box(4) < zoomBox(2) || box(2) > zoomBox(4));
                 fully   = box(1) > zoomBox(1) && box(3) < zoomBox(3) && box(2) > zoomBox(2) && box(4) < zoomBox(4);
                 cost    = cost + 0.3 * (hit && ~fully) + 0.1 * fully;
@@ -586,7 +607,7 @@ for k = 1:numel(curve.index)
         % keep the 25 cheapest candidates per label
         [~, order] = sort(list(:, 1));
         list       = list(order(1:min(25, end)), :);
-        candidates{end + 1} = struct('i', i, 'label', curve.label{k}, 'px', pointX, 'py', pointY, ...
+        candidates{end + 1} = struct('i', iGrid, 'label', curve.label{iPoint}, 'px', pointX, 'py', pointY, ...
             'list', list); %#ok<AGROW>
     end
 end
@@ -594,19 +615,19 @@ nLabels = numel(candidates);
 if nLabels == 0
     return
 end
-% exhaustive search in the order of itertools.product (last label fastest), pruned by the own costs
-% combination of candidates with the lowest own + pairwise cost
+% exhaustive search for the combination of candidates (one per label) with the lowest own + pairwise cost, in the
+% order of itertools.product (last label fastest); the pairwise costs are skipped when the own costs alone are too high
 sizes    = cellfun(@(candidate) size(candidate.list, 1), candidates);
 best     = [];
 bestCost = Inf;
 choice   = ones(1, nLabels);
 while true
-    own = sum(arrayfun(@(u) candidates{u}.list(choice(u), 1), 1:nLabels));
+    own = sum(arrayfun(@(iLabel) candidates{iLabel}.list(choice(iLabel), 1), 1:nLabels));
     if own < bestCost
         total = own;
-        for u = 1:nLabels
-            for v = u + 1:nLabels
-                total = total + pair_cost(candidates{u}, choice(u), candidates{v}, choice(v));
+        for iLabel = 1:nLabels
+            for jLabel = iLabel + 1:nLabels
+                total = total + pair_cost(candidates{iLabel}, choice(iLabel), candidates{jLabel}, choice(jLabel));
             end
         end
         if total < bestCost
@@ -627,25 +648,30 @@ while true
 end
 % draw the chosen labels with a light box and a leader line
 alignmentNames = {'center', 'left', 'right'};
-for u = 1:nLabels
-    candidate  = candidates{u};
-    row        = candidate.list(best(u), :);
+for iLabel = 1:nLabels
+    candidate  = candidates{iLabel};
+    row        = candidate.list(best(iLabel), :);              % cost dx dy hAlign box(4) leader end(2)
     dx         = row(2);
     dy         = row(3);
+    % the key point and the label centre, in data units
     xData      = plane.curve.x(candidate.i);
     yData      = plane.curve.y(candidate.i);
     xText      = xData + dx / widthPt * (x1 - x0);
     yText      = yData + dy / heightPt * (y1 - y0);
     textHandle = text(ax, xText, yText, {candidate.label, sprintf('$R_1$=%.2f', plane.R1Grid(candidate.i))}, ...
         'FontSize', 5.5, ...
-        'Interpreter', 'latex', 'HorizontalAlignment', alignmentNames{row(4) + 1}, 'VerticalAlignment', 'middle');
+        'Interpreter', 'latex', ...
+        'HorizontalAlignment', alignmentNames{row(4) + 1}, ...
+        'VerticalAlignment', 'middle');
+    % the text box (data units) with 0.4 font sizes of padding: a light patch behind the text, and the leader starts
+    % at its edge
     extension = textHandle.Extent;
     padX      = 0.4 * 5.5 / widthPt * (x1 - x0);
     padY      = 0.4 * 5.5 / heightPt * (y1 - y0);
     boxX      = [extension(1) - padX, extension(1) + extension(3) + padX];
     boxY      = [extension(2) - padY, extension(2) + extension(4) + padY];
     % leader from the edge of the text box to 2.5 pt before the point
-    tLine    = linspace(0, 1, 401);
+    tLine    = linspace(0, 1, 401);                          % 0 at the text, 1 at the point
     lineX    = xText + (xData - xText) * tLine;
     lineY    = yText + (yData - yText) * tLine;
     outside  = find(lineX < boxX(1) | lineX > boxX(2) | lineY < boxY(1) | lineY > boxY(2), 1);
@@ -660,10 +686,10 @@ for u = 1:nLabels
 end
 end
 
-function cost = pair_cost(candidate1, k1, candidate2, k2)
+function cost = pair_cost(candidate1, iChoice1, candidate2, iChoice2)
 % Overlap of two label boxes, crossing leaders and leaders through the other box.
-row1 = candidate1.list(k1, :);
-row2 = candidate2.list(k2, :);
+row1 = candidate1.list(iChoice1, :);
+row2 = candidate2.list(iChoice2, :);
 box1 = row1(5:8);
 box2 = row2(5:8);
 if ~(box1(3) < box2(1) - 2 || box1(1) > box2(3) + 2 || box1(4) < box2(2) - 2 || box1(2) > box2(4) + 2)
@@ -682,6 +708,7 @@ side2   = cross2d(end1 - point1, end2 - point1);
 side3   = cross2d(end2 - point2, point1 - point2);
 side4   = cross2d(end2 - point2, end1 - point2);
 cost    = 1.0 * (side1 * side2 < 0 && side3 * side4 < 0);
+% does the segment fromPoint -> toPoint pass through the box (2 pt margin)? tested at 9 points along it
 through = @(box, fromPoint, toPoint) any(arrayfun(@(fraction) ...
     box(1) - 2 < fromPoint(1) + fraction * (toPoint(1) - fromPoint(1)) && fromPoint(1) + fraction ...
     * (toPoint(1) - fromPoint(1)) < box(3) + 2 ...
@@ -697,14 +724,14 @@ function [affine, regions] = region_setup(R1File, tissueFile, lookups, regionPar
 axesOf  = struct('ax', [3 1 2], 'sag', [1 2 3], 'cor', [2 1 3]);   % normal, column and row axes (1-based)
 names   = struct('ax', {{'axial', 'z'}}, 'sag', {{'sagittal', 'x'}}, 'cor', {{'coronal', 'y'}});
 volumes = struct();
-for k = 1:numel(lookups)
-    file = R1File(lookups{k});
+for iLookup = 1:numel(lookups)
+    file = R1File(lookups{iLookup});
     info = niftiinfo(file);
-    [volumes.(lookups{k}), affine] = to_canonical(double(note.data.read(file)), nifti_affine(info));
+    [volumes.(lookups{iLookup}), affine] = to_canonical(double(note.data.read(file)), nifti_affine(info));
 end
 brain = 0;
-for n = 1:3
-    file  = tissueFile(n);
+for iTissue = 1:3
+    file  = tissueFile(iTissue);
     brain = brain + to_canonical(double(note.data.read(file)), nifti_affine(niftiinfo(file)));
 end
 brain   = brain > 0.5;                                           % c1 + c2 + c3 > 0.5, as brainThreshold
@@ -730,14 +757,15 @@ for iRegion = 1:numel(regionParameters)
     if numel(regionParameter.box) < 4
         halfV = regionParameter.box(3);
     end
+    % crop bounds (0-based voxel indices) along the column and row axes
     i0 = round(centre(columnAxis) - halfU / voxel(columnAxis));
     i1 = round(centre(columnAxis) + halfU / voxel(columnAxis));
     j0 = round(centre(rowAxis) - halfV / voxel(rowAxis));
     j1 = round(centre(rowAxis) + halfV / voxel(rowAxis));
     % crops of all look-ups and the brain, and a map from world (mm) to crop pixels
     crop = struct();
-    for k = 1:numel(lookups)
-        crop.(lookups{k}) = take_crop(volumes.(lookups{k}), normalAxis, sliceIndex, i0, i1, j0, j1);
+    for iLookup = 1:numel(lookups)
+        crop.(lookups{iLookup}) = take_crop(volumes.(lookups{iLookup}), normalAxis, sliceIndex, i0, i1, j0, j1);
     end
     regions(iRegion).title     = regionParameter.title;
     regions(iRegion).planeName = names.(regionParameter.plane){1};
@@ -771,9 +799,9 @@ sliceData = squeeze(subsref(volumeData, struct('type', '()', ...
 imageData = flipud(sliceData(i0 + 1:i1, j0 + 1:j1).');
 end
 
-function cells = replace_cell(cells, k, v)
-% Cell c with element k replaced by v (for subsref).
-cells{k} = v;
+function cells = replace_cell(cells, index, value)
+% The cell array with element index replaced by value (for subsref).
+cells{index} = value;
 end
 
 function affine = nifti_affine(info)
@@ -786,15 +814,16 @@ end
 function [volume, affine] = to_canonical(volume, affine)
 % Reorder and flip the voxel axes to the closest RAS+ orientation (as nibabel's as_closest_canonical).
 % nearest rotation to the direction cosines; the largest component of each axis picks its output axis
-rotation         = affine(1:3, 1:3) ./ sqrt(sum(affine(1:3, 1:3) .^ 2, 1));
+rotation                       = affine(1:3, 1:3) ./ sqrt(sum(affine(1:3, 1:3) .^ 2, 1));
 [leftVectors, ~, rightVectors] = svd(rotation);
-rotation   = leftVectors * rightVectors';
+rotation                       = leftVectors * rightVectors';
+
 outputAxis = zeros(1, 3);
 flipSign   = zeros(1, 3);
 for inputAxis = 1:3
-    [~, outputAxis(inputAxis)] = max(abs(rotation(:, inputAxis)));
-    flipSign(inputAxis)        = sign(rotation(outputAxis(inputAxis), inputAxis));
-    rotation(outputAxis(inputAxis), :) = 0;
+    [~, outputAxis(inputAxis)]         = max(abs(rotation(:, inputAxis)));
+    flipSign(inputAxis)                = sign(rotation(outputAxis(inputAxis), inputAxis));
+    rotation(outputAxis(inputAxis), :) = 0;                    % each output axis is used once
 end
 % matrix from the new to the old voxel index; flipped axes count from the far end
 volumeSize = size(volume);
@@ -805,8 +834,8 @@ for inputAxis = 1:3
         voxelMap(inputAxis, outputAxis(inputAxis)) = 1;
     else
         voxelMap(inputAxis, outputAxis(inputAxis)) = -1;
-        voxelMap(inputAxis, 4)           = volumeSize(inputAxis) - 1;
-        volume = flip(volume, inputAxis);
+        voxelMap(inputAxis, 4)                     = volumeSize(inputAxis) - 1;
+        volume                                     = flip(volume, inputAxis);
     end
 end
 % permute to RAS order
@@ -835,9 +864,9 @@ end
 if iscell(marks)
     marks = [marks{:}];
 end
-mine = marks(strcmp({marks.lookup}, key) & [marks.region] == iRegion);
-if ~isempty(mine)
-    for mark = mine(:)'
+regionMarks = marks(strcmp({marks.lookup}, key) & [marks.region] == iRegion);
+if ~isempty(regionMarks)
+    for mark = regionMarks(:)'
         centre        = region.toPixel(mark.centre(1), mark.centre(2));
         ellipseWidth  = 2 * mark.radius(1) / region.voxel(1);
         ellipseHeight = 2 * mark.radius(2) / region.voxel(2);
@@ -856,9 +885,9 @@ end
 errors  = double(abs(imageData - atrMap) > 0.08 & region.brain & tissueMask);
 radius  = max(round(3.0 / region.voxel(1)), 1);
 density = zeros(size(errors));
-for u = -radius:radius
-    for v = -radius:radius
-        density = density + circshift(errors, [u v]);
+for shiftRows = -radius:radius
+    for shiftColumns = -radius:radius
+        density = density + circshift(errors, [shiftRows shiftColumns]);
     end
 end
 density = density / (2 * radius + 1) ^ 2;
@@ -896,7 +925,7 @@ tickLength = [2.5 2.5] / (position(3) * fig.Position(3) * 72);   % 2.5 pt in uni
 set(axBar, 'XLim', greyRange, 'YLim', [0 1], 'YTick', [], 'XTick', ticks, 'TickDir', 'out', 'LineWidth', 0.5, ...
     'FontSize', 6.5, 'TickLabelInterpreter', 'latex', 'Box', 'off', 'TickLength', tickLength, 'Layer', 'top');
 note.fig.draw_frame(axBar, 'LineWidth', 0.5, 'Colour', 'k');
-axBar.XTickLabel = arrayfun(@(v) sprintf('$%.1f$', v), ticks, 'UniformOutput', false);
+axBar.XTickLabel = arrayfun(@(tick) sprintf('$%.1f$', tick), ticks, 'UniformOutput', false);
 xlabel(axBar, '$R_1$ [s$^{-1}$]', 'FontSize', 7, 'Interpreter', 'latex');
 end
 
@@ -907,7 +936,7 @@ hold(axBar, 'on');
 note.fig.colour_strip(axBar, colours, linspace(0, vMax, size(colours, 1) + 1)', 'Orientation', 'vertical');
 % ticks every 0.3 s^-1; the last label reads >= vMax
 ticks       = 0:0.3:vMax;
-labels      = arrayfun(@(v) sprintf('$%.1f$', v), ticks, 'UniformOutput', false);
+labels      = arrayfun(@(tick) sprintf('$%.1f$', tick), ticks, 'UniformOutput', false);
 labels{end} = sprintf('$\\geq$%.1f', vMax);
 set(axBar, 'YDir', 'normal', 'XLim', [0 1], 'YLim', [0 vMax], 'XTick', [], 'YTick', ticks, 'YTickLabel', labels, ...
     'YAxisLocation', 'right', 'TickDir', 'out', 'LineWidth', 0.5, 'FontSize', 6.5, 'TickLabelInterpreter', 'latex', ...

@@ -46,20 +46,23 @@ protocolColour = note.fig.hex_to_rgb(protocols.colour);
 R1             = (0.02:0.0001:5)';
 sequence       = struct('TR', protocols.TR_s, 'TI', protocols.TI_ms(:)' / 1e3, 'FA', protocols.FA_deg(:)', ...
     'ES', protocols.ES_ms / 1e3, 'nPart', protocols.nPart);
-signal     = @(R1Value) atr.model.signal(sequence, R1Value, 'Eta', eta);
-signals    = signal(R1);
-[uni, dsr] = atr.model.contrasts(signals(:, 1), signals(:, 2));
-x          = 100 * signals(:, 2);
-y          = 100 * signals(:, 1);
+signal         = @(R1Value) atr.model.signal(sequence, R1Value, 'Eta', eta);   % columns S1 (INV1), S2 (INV2)
+signals        = signal(R1);
+[uni, dsr]     = atr.model.contrasts(signals(:, 1), signals(:, 2));
+% plot coordinates of panel (a): S2 x 100 to the right, S1 x 100 upwards
+x              = 100 * signals(:, 2);
+y              = 100 * signals(:, 1);
 % UNI fold, the DSR kink at S1 = 0 and the ATR wrap at S2 = 0
 fold     = note.util.turning_points(uni);
 kinks    = note.util.turning_points(dsr);
 kinkZero = kinks(abs(signals(kinks, 1)) < abs(signals(kinks, 2)));   % kink at S1 = 0
 wrap     = find(diff(sign(signals(:, 2))) ~= 0, 1);               % S2 = 0 (DSR kink and ATR wrap)
 % signal of typical CSF, GM and WM
-tissue     = 100 * signal(tissueR1(:));                     % [S1 S2] x 100
+tissue = 100 * signal(tissueR1(:));                         % [S1 S2] x 100, one row per tissue
 
-% panel (c): weighted nearest neighbour on each branch of the corner
+% panel (c): weighted nearest neighbour on each branch of the corner; the corners are the UNI fold (for the
+% UNI-weighted metric) and the DSR kink (DSR-weighted), each in (UNI, DSR), and the noisy pair is moved off the
+% corner by offset along the weighted axis
 corners  = {[uni(fold(1)), dsr(fold(1))], [uni(kinkZero), dsr(kinkZero)]};
 splitR1  = [R1(fold(1)), R1(kinkZero)];
 pairs    = {corners{1} + [offset 0], corners{2} + [0 offset]};
@@ -67,11 +70,11 @@ assigned = cell(1, 2);
 % for each metric: the nearest model point on either branch of the corner to the moved pair
 for iMetric = 1:2
     scale = weights{iMetric} / norm(weights{iMetric});
-    for branch = 1:2
-        % scaled squared distance in (UNI, DSR), minimised on one branch
-        onBranch = find((branch == 1 & R1 < splitR1(iMetric)) | (branch == 2 & R1 > splitR1(iMetric)));
-        [~, k]   = min(sum(([uni(onBranch), dsr(onBranch)] - pairs{iMetric}) .^ 2 .* scale .^ 2, 2));
-        assigned{iMetric}(branch) = onBranch(k);
+    for iBranch = 1:2
+        % scaled squared distance in (UNI, DSR), minimised on one branch (below or above the corner's R1)
+        onBranch      = find((iBranch == 1 & R1 < splitR1(iMetric)) | (iBranch == 2 & R1 > splitR1(iMetric)));
+        [~, iNearest] = min(sum(([uni(onBranch), dsr(onBranch)] - pairs{iMetric}) .^ 2 .* scale .^ 2, 2));
+        assigned{iMetric}(iBranch) = onBranch(iNearest);
     end
 end
 % numbers quoted in the text and caption (fig1/... keys)
@@ -88,11 +91,15 @@ panelAHeight = panelAWidth * 5.2406 / 13;
 gapPanelAB   = 1.55;
 panelCWidth  = 2 * panelAHeight + gapPanelAB;
 leftC        = left + panelAWidth + 2.68;
+% panel positions: cm from the lower left corner -> normalised figure units
 normalisedPosition = @(x0, y0, width, height) [x0 / figWidth, y0 / figHeight, width / figWidth, height / figHeight];
 positionA          = normalisedPosition(left, figHeight - top - panelAHeight, panelAWidth, panelAHeight);
-positionB        = normalisedPosition(left, figHeight - top - 2 * panelAHeight - gapPanelAB, panelAWidth, panelAHeight);
-positionC        = normalisedPosition(leftC, figHeight - top - panelCWidth, panelCWidth, panelCWidth);
-positionBar      = normalisedPosition(left + panelAWidth + 0.30, figHeight - top - panelAHeight, 0.25, panelAHeight);
+positionB          = normalisedPosition(left, figHeight - top - 2 * panelAHeight - gapPanelAB, panelAWidth, ...
+    panelAHeight);
+positionC          = normalisedPosition(leftC, figHeight - top - panelCWidth, panelCWidth, panelCWidth);
+positionBar        = normalisedPosition(left + panelAWidth + 0.30, figHeight - top - panelAHeight, 0.25, ...
+    panelAHeight);
+
 fig              = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', 'Position', [2 2 figWidth figHeight]);
 [colours, edges] = note.fig.banded_batlow(vMax);
 ptPerUnitA       = panelAWidth / 2.54 * 72 / 13;                              % points per data unit in (a)
@@ -136,8 +143,8 @@ plot(axPanelA, x(kinkZero), y(kinkZero), ring{:}, 'MarkerEdgeColor', style.dsr);
 plot(axPanelA, x(wrap), y(wrap), ring{:}, 'MarkerEdgeColor', 'k');
 text(axPanelA, tissue(1, 2) - 0.11, tissue(1, 1) - 0.07, 'CSF', 'HorizontalAlignment', 'right', ...
     'VerticalAlignment', 'top', noteText{:});
-text(axPanelA, tissue(2, 2), tissue(2, 1) - 0.06, 'GM', 'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', ...
-    noteText{:});
+text(axPanelA, tissue(2, 2), tissue(2, 1) - 0.06, 'GM', 'HorizontalAlignment', 'center', ...
+    'VerticalAlignment', 'top', noteText{:});
 text(axPanelA, tissue(3, 2), tissue(3, 1) - 0.005, 'WM', 'VerticalAlignment', 'top', noteText{:});
 text(axPanelA, x(wrap) - 0.12, y(wrap), 'wrap', 'HorizontalAlignment', 'right', noteText{:});
 style_axes(axPanelA, xLimits, yLimits, -2:2:8, -2:2:2, fontSize, style);
@@ -153,7 +160,7 @@ axPanelB = axes(fig, 'Units', 'normalized', 'Position', positionB);
 hold(axPanelB, 'on');
 atrAxis = linspace(-0.5, 0.5, 601);
 grid_lines(axPanelB, [-0.5 0.5], [-0.55 0.55], -0.5:0.25:0.5, -0.5:0.25:0.5);
-% the three contrasts as functions of the angle theta
+% the three contrasts as functions of the angle theta (the ATR axis is theta / pi)
 plot(axPanelB, atrAxis, 0.5 * sin(2 * pi * atrAxis), '-', 'Color', style.uni, 'LineWidth', 0.8);
 plot(axPanelB, atrAxis, 0.5 * tan(pi * abs(atrAxis) - pi / 4), '--', 'Color', style.dsr, 'LineWidth', 0.8);
 plot(axPanelB, atrAxis, atrAxis, '-', 'Color', style.atrLine, 'LineWidth', 0.8);
@@ -191,44 +198,45 @@ for iMetric = 1:2
     guide(:, along) = pair(along) + [-1; 1] * guideHalf(iMetric);
     plot(axPanelC, guide(:, 1), guide(:, 2), '--', 'Color', colour, 'LineWidth', 0.4);
     % arrow from the pair to the candidate on each branch
-    for branch = 1:2
-        tip       = ends(branch, :);
+    for iBranch = 1:2
+        tip       = ends(iBranch, :);
         direction = tip - pair;
         direction = direction / norm(direction);
         tip       = tip - 0.010 * direction;                  % arrow stops just short of the square
         plot(axPanelC, [pair(1) tip(1)], [pair(2) tip(2)], '-', 'Color', colour, 'LineWidth', 1.2);
         arrow_head(axPanelC, tip, direction, 5 / ptPerUnitC, 3.6 / ptPerUnitC, colour);
-        plot(axPanelC, ends(branch, 1), ends(branch, 2), 's', 'MarkerSize', 4.5, ...
+        plot(axPanelC, ends(iBranch, 1), ends(iBranch, 2), 's', 'MarkerSize', 4.5, ...
             'MarkerFaceColor', 0.2 * colour + 0.8, 'MarkerEdgeColor', colour, 'LineWidth', 0.9);
     end
     plot(axPanelC, pair(1), pair(2), 'o', 'MarkerSize', 4.4, 'MarkerFaceColor', colour, 'MarkerEdgeColor', colour);
     plot(axPanelC, corners{iMetric}(1), corners{iMetric}(2), ring{:}, 'MarkerEdgeColor', colour);
-    % R1 labels and the explanatory text block of each metric
-    values   = R1(assigned{iMetric});
+    % R1 labels and the explanatory text block of each metric (branchR1: R1 of the two candidates)
+    branchR1 = R1(assigned{iMetric});
     cornerR1 = splitR1(iMetric);
     if iMetric == 1
         text(axPanelC, pair(1) + 0.008, pair(2) - 0.008, sprintf('%.2f', cornerR1), 'VerticalAlignment', 'top', ...
             noteText{:});
-        for branch = 1:2
-            text(axPanelC, ends(branch, 1) + 0.015, ends(branch, 2), sprintf('%.2f', values(branch)), noteText{:});
+        for iBranch = 1:2
+            text(axPanelC, ends(iBranch, 1) + 0.015, ends(iBranch, 2), sprintf('%.2f', branchR1(iBranch)), ...
+                noteText{:});
         end
         anchor    = [-0.30 0.055];
         alignment = {'HorizontalAlignment', 'left'};
-        body      = {'pair ($\bullet$) moved along', sprintf('constant UNI: $R_1$ %.2f', values(1)), ...
-            sprintf('or %.2f, never %.2f', values(2), cornerR1)};
-        header = '\textbf{UNI-weighted (100:1)}';
+        body      = {'pair ($\bullet$) moved along', sprintf('constant UNI: $R_1$ %.2f', branchR1(1)), ...
+            sprintf('or %.2f, never %.2f', branchR1(2), cornerR1)};
+        header    = '\textbf{UNI-weighted (100:1)}';
     else
         text(axPanelC, pair(1), pair(2) - 0.012, sprintf('%.2f', cornerR1), 'HorizontalAlignment', 'center', ...
             'VerticalAlignment', 'top', noteText{:});
-        text(axPanelC, ends(1, 1) - 0.009, ends(1, 2) - 0.008, sprintf('%.2f', values(1)), ...
+        text(axPanelC, ends(1, 1) - 0.009, ends(1, 2) - 0.008, sprintf('%.2f', branchR1(1)), ...
             'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', noteText{:});
-        text(axPanelC, ends(2, 1) + 0.009, ends(2, 2) - 0.008, sprintf('%.2f', values(2)), ...
+        text(axPanelC, ends(2, 1) + 0.009, ends(2, 2) - 0.008, sprintf('%.2f', branchR1(2)), ...
             'VerticalAlignment', 'top', noteText{:});
         anchor    = [0.03 -0.335];
         alignment = {'HorizontalAlignment', 'center'};
-        body      = {'pair ($\bullet$) moved along', sprintf('constant DSR: $R_1$ %.2f', values(1)), ...
-            sprintf('or %.2f, never %.2f', values(2), cornerR1)};
-        header = '\textbf{DSR-weighted (1:100)}';
+        body      = {'pair ($\bullet$) moved along', sprintf('constant DSR: $R_1$ %.2f', branchR1(1)), ...
+            sprintf('or %.2f, never %.2f', branchR1(2), cornerR1)};
+        header    = '\textbf{DSR-weighted (1:100)}';
     end
     % header in the metric colour above a black body (the LaTeX interpreter has no \color)
     lineHeight = 1.25 * fontSize.note / ptPerUnitC;
@@ -251,10 +259,10 @@ title(axPanelC, '\textbf{(c)}\ 2D-LUT on (UNI, DSR)', 'FontSize', fontSize.title
 % legend in the free upper right corner
 legendX      = limits(2) - 2.0 / 2.54 * 72 / ptPerUnitC;
 legendLabels = {'UNI fold', 'DSR kink'};
-for k = 1:2
-    yLegend = limits(2) - (0.35 + 0.40 * (k - 1)) / 2.54 * 72 / ptPerUnitC;
-    plot(axPanelC, legendX, yLegend, ring{:}, 'MarkerEdgeColor', metricColour{k});
-    text(axPanelC, legendX + 6 / ptPerUnitC, yLegend, legendLabels{k}, noteText{:});
+for iLegend = 1:2
+    yLegend = limits(2) - (0.35 + 0.40 * (iLegend - 1)) / 2.54 * 72 / ptPerUnitC;
+    plot(axPanelC, legendX, yLegend, ring{:}, 'MarkerEdgeColor', metricColour{iLegend});
+    text(axPanelC, legendX + 6 / ptPerUnitC, yLegend, legendLabels{iLegend}, noteText{:});
 end
 
 % --- outputs: the numbers (JSON and keys) and the figure ---
@@ -263,28 +271,33 @@ if ~exist(resultsFolder, 'dir')
     mkdir(resultsFolder);
 end
 writelines(jsonencode(numbers, 'PrettyPrint', true), fullfile(resultsFolder, 'fig1_numbers.json'));
-note.tex.write_keys(fullfile(config.work, 'tex', 'keys_fig1.tex'), { ...
-    'fig1/fold', note.tex.num(numbers.foldR1, 2); 'fig1/kink', note.tex.num(numbers.kinkR1, 2); ...
-    'fig1/wrap', note.tex.num(numbers.wrapR1, 2); 'fig1/offset', sprintf('%g', offset); ...
-    'fig1/uniw/lo', note.tex.num(numbers.uniWeightedR1(1), 2); ...
-    'fig1/uniw/hi', note.tex.num(numbers.uniWeightedR1(2), 2); ...
-    'fig1/dsrw/lo', note.tex.num(numbers.dsrWeightedR1(1), 2); ...
-    'fig1/dsrw/hi', note.tex.num(numbers.dsrWeightedR1(2), 2); ...
-    'fig1/R1max', sprintf('%g', R1(end)); 'fig1/R1min', sprintf('%g', R1(1))}, 'fig1_principle');
+keys = {
+    'fig1/fold',    note.tex.num(numbers.foldR1, 2)
+    'fig1/kink',    note.tex.num(numbers.kinkR1, 2)
+    'fig1/wrap',    note.tex.num(numbers.wrapR1, 2)
+    'fig1/offset',  sprintf('%g', offset)
+    'fig1/uniw/lo', note.tex.num(numbers.uniWeightedR1(1), 2)
+    'fig1/uniw/hi', note.tex.num(numbers.uniWeightedR1(2), 2)
+    'fig1/dsrw/lo', note.tex.num(numbers.dsrWeightedR1(1), 2)
+    'fig1/dsrw/hi', note.tex.num(numbers.dsrWeightedR1(2), 2)
+    'fig1/R1max',   sprintf('%g', R1(end))
+    'fig1/R1min',   sprintf('%g', R1(1))};
+note.tex.write_keys(fullfile(config.work, 'tex', 'keys_fig1.tex'), keys, 'fig1_principle');
 note.fig.save_figure(fig, fullfile(config.work, 'figures', 'fig1_principle'));
 close(fig);
 end
 
-% =============================================================================================================
+% --- local functions ---
 
 function draw_curve(ax, x, y, R1, colours, edges, lineWidth)
 % Curve coloured by R1 on the banded batlow scale (one colour per segment, 0.001 s^-1 steps).
 % every 10th point; a patch with 'flat' edge colour colours each segment
-k   = 1:10:numel(x);
-rgb = note.fig.banded_colour(R1(k), colours, edges);
-top = note.fig.batlow();
-rgb(R1(k) >= edges(end), :) = repmat(top(end, :), nnz(R1(k) >= edges(end)), 1);   % >= vMax: top colour, no stripe
-patch(ax, 'XData', [x(k); NaN], 'YData', [y(k); NaN], 'FaceColor', 'none', 'EdgeColor', 'flat', ...
+drawn       = 1:10:numel(x);
+rgb         = note.fig.banded_colour(R1(drawn), colours, edges);
+colourTable = note.fig.batlow();
+% >= vMax: the top colour of batlow, without a stripe
+rgb(R1(drawn) >= edges(end), :) = repmat(colourTable(end, :), nnz(R1(drawn) >= edges(end)), 1);
+patch(ax, 'XData', [x(drawn); NaN], 'YData', [y(drawn); NaN], 'FaceColor', 'none', 'EdgeColor', 'flat', ...
     'FaceVertexCData', [rgb; 0 0 0], 'LineWidth', lineWidth, 'LineJoin', 'round');
 end
 
@@ -300,11 +313,11 @@ end
 
 function grid_lines(ax, xLimits, yLimits, xTicks, yTicks)
 % Light major grid (drawn as lines, so it stays under the data).
-for v = xTicks
-    plot(ax, [v v], yLimits, '-', 'Color', [0.87 0.87 0.87], 'LineWidth', 0.4);
+for xTick = xTicks
+    plot(ax, [xTick xTick], yLimits, '-', 'Color', [0.87 0.87 0.87], 'LineWidth', 0.4);
 end
-for v = yTicks
-    plot(ax, xLimits, [v v], '-', 'Color', [0.87 0.87 0.87], 'LineWidth', 0.4);
+for yTick = yTicks
+    plot(ax, xLimits, [yTick yTick], '-', 'Color', [0.87 0.87 0.87], 'LineWidth', 0.4);
 end
 end
 
@@ -313,8 +326,8 @@ function style_axes(ax, xLimits, yLimits, xTicks, yTicks, fontSize, style)
 set(ax, 'XLim', xLimits, 'YLim', yLimits, 'XTick', xTicks, 'YTick', yTicks, 'Box', 'on', 'Layer', 'top', ...
     'TickDir', 'in', 'TickLength', [0.012 0.012], 'LineWidth', style.axesLineWidth, 'FontSize', fontSize.tick, ...
     'TickLabelInterpreter', 'latex', 'XColor', 'k', 'YColor', 'k');
-ax.XTickLabel = arrayfun(@(v) sprintf('$%g$', v), xTicks, 'UniformOutput', false);
-ax.YTickLabel = arrayfun(@(v) sprintf('$%g$', v), yTicks, 'UniformOutput', false);
+ax.XTickLabel = arrayfun(@(tick) sprintf('$%g$', tick), xTicks, 'UniformOutput', false);
+ax.YTickLabel = arrayfun(@(tick) sprintf('$%g$', tick), yTicks, 'UniformOutput', false);
 end
 
 function coloured_title(ax, plainPart, colouredPart, colour, fontSize)
@@ -326,9 +339,10 @@ colouredHandle = text(ax, 0, 0, colouredPart, 'Units', 'normalized', 'FontSize',
     'VerticalAlignment', 'bottom', 'Color', colour);
 plainWidth    = plainHandle.Extent(3);
 colouredWidth = colouredHandle.Extent(3);
-y             = 1.035;
-plainHandle.Position    = [0.5 - (plainWidth + colouredWidth) / 2, y, 0];
-colouredHandle.Position = [0.5 - (plainWidth + colouredWidth) / 2 + plainWidth, y, 0];
+yTitle        = 1.035;                                        % normalised, just above the axes
+
+plainHandle.Position    = [0.5 - (plainWidth + colouredWidth) / 2, yTitle, 0];
+colouredHandle.Position = [0.5 - (plainWidth + colouredWidth) / 2 + plainWidth, yTitle, 0];
 end
 
 function colour_bar(fig, position, colours, vMax, fontSize)
@@ -338,7 +352,7 @@ hold(axBar, 'on');
 % colour scale with ticks every 0.3 s^-1; the last label reads >= vMax
 note.fig.colour_strip(axBar, colours, linspace(0, vMax, size(colours, 1) + 1)', 'Orientation', 'vertical');
 ticks       = 0:0.3:vMax;
-labels      = arrayfun(@(v) sprintf('$%g$', v), ticks, 'UniformOutput', false);
+labels      = arrayfun(@(tick) sprintf('$%g$', tick), ticks, 'UniformOutput', false);
 labels{end} = sprintf('$\\geq$%.1f', vMax);
 set(axBar, 'YDir', 'normal', 'XLim', [0 1], 'YLim', [0 vMax], 'XTick', [], 'YTick', ticks, 'YTickLabel', labels, ...
     'YAxisLocation', 'right', 'TickDir', 'in', 'TickLength', [0.06 0.06], 'LineWidth', 0.5, ...

@@ -201,7 +201,7 @@ classdef config
     end
 end
 
-% =====================================================================================================================
+% --- local functions ---
 
 function pathName = absolute_path(pathName)
 % Absolute path, with a leading ~ for the home folder.
