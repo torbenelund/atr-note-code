@@ -67,8 +67,9 @@ note.numbers.<name>` tells what a step reads and writes.
 
 ## Citing
 
-Please cite the paper and the archived version of this repository (version 1.0.0:
-doi:[10.5281/zenodo.25207996](https://doi.org/10.5281/zenodo.25207996)). The R1 maps are made with atr-toolbox;
+Please cite the paper and the archived version of this repository that you used (each version has its own DOI on
+Zenodo; all versions: doi:[10.5281/zenodo.25207995](https://doi.org/10.5281/zenodo.25207995)). The R1 maps are made
+with atr-toolbox;
 please cite it as given in its README.
 
 ## Acknowledgements
